@@ -3,6 +3,7 @@ import { Link, matchRoute, usePath } from "./lib/router";
 import { Home } from "./pages/Home";
 import { PlantPage } from "./pages/Plant";
 import { PlantEditPage, PlantNewPage } from "./pages/PlantForm";
+import { SettingsPage } from "./pages/Settings";
 import { TaskFormPage } from "./pages/TaskForm";
 
 function Page() {
@@ -10,6 +11,8 @@ function Page() {
   switch (route.name) {
     case "home":
       return <Home />;
+    case "settings":
+      return <SettingsPage />;
     case "plantNew":
       return <PlantNewPage roomId={route.roomId} />;
     case "plant":
