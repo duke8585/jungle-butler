@@ -244,14 +244,6 @@ function Content({ home }: { home: HomeResponse }) {
           <button type="submit">Log out</button>
         </form>
       </div>
-
-      <div className="section-head">
-        <h2>Notes</h2>
-      </div>
-      <div className="card muted small">
-        Tap <strong>✕</strong> twice to remove a task or timeline entry. Removing a task keeps its history on the timeline; deleting a timeline entry
-        recalculates due dates without it.
-      </div>
     </>
   );
 }

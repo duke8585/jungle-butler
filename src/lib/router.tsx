@@ -16,6 +16,7 @@ export const usePath = (): string => useSignal(path);
 export type Route =
   | { name: "home" }
   | { name: "settings" }
+  | { name: "info" }
   | { name: "plantNew"; roomId: string | null }
   | { name: "plant"; id: string }
   | { name: "plantEdit"; id: string }
@@ -28,6 +29,7 @@ export function matchRoute(full: string): Route {
   const p = pathPart.replace(/\/+$/, "") || "/";
   if (p === "/") return { name: "home" };
   if (p === "/settings") return { name: "settings" };
+  if (p === "/info") return { name: "info" };
   if (p === "/plants/new") return { name: "plantNew", roomId: new URLSearchParams(query).get("room") };
   const seg = p.split("/").map(decodeURIComponent);
   if (seg[1] !== "plants" || !seg[2]) return { name: "notFound" };

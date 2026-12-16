@@ -181,17 +181,77 @@ a {
   padding: 0.5rem calc(1rem + env(safe-area-inset-right)) calc(6rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
 }
 
-.app-header {
+.top-bar {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(0.25rem + env(safe-area-inset-top)) calc(0.5rem + env(safe-area-inset-right)) 0.25rem calc(0.75rem + env(safe-area-inset-left));
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  margin-left: -0.25rem;
+  border-radius: 10px;
+  text-decoration: none;
+}
+
+.brand-icon {
+  display: block;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 7px;
+}
+
+.top-date {
+  margin-right: auto;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.top-icon {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  text-decoration: none;
+  color: var(--faint);
+}
+
+.top-icon.current {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.app-header {
   display: flex;
   align-items: center;
   gap: 0.25rem;
   max-width: 40rem;
   margin: 0 auto;
-  padding: env(safe-area-inset-top) calc(0.5rem + env(safe-area-inset-right)) 0 calc(0.5rem + env(safe-area-inset-left));
-  background: var(--bg);
+  padding: 0.25rem calc(0.5rem + env(safe-area-inset-right)) 0 calc(0.5rem + env(safe-area-inset-left));
 }
 
 .app-header h1 {
@@ -736,33 +796,15 @@ button.link {
 
 /* Home */
 .home {
-  padding-top: calc(0.5rem + env(safe-area-inset-top));
-}
-
-.top-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.top-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
+  padding-top: 0.75rem;
 }
 
 .who-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 2rem;
-  padding: 0 0.65rem;
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  margin-right: 0.15rem;
   border-radius: 999px;
   background: var(--sand);
   color: var(--sand-fg);
@@ -771,11 +813,39 @@ button.link {
   letter-spacing: 0;
   text-transform: none;
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.top-line .header-btn {
-  margin-right: -0.5rem;
-  color: var(--faint);
+/* Info page */
+.info-card {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.info-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.info-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.4rem;
+  color: var(--muted);
+}
+
+.info-list strong {
+  color: var(--fg);
+}
+
+.inline-code {
+  padding: 0.1rem 0.35rem;
+  border-radius: 6px;
+  background: var(--sand);
+  color: var(--fg);
+  font-size: 0.85em;
+  word-break: break-all;
 }
 
 /* Settings: themes & archived plants */

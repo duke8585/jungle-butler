@@ -13,6 +13,9 @@ export const weekday = (d: LocalDate): string => WEEKDAYS[dayOfWeek(d)]!;
 /** "Monday, 22 December" */
 export const longDate = (d: LocalDate): string => `${WEEKDAYS_LONG[dayOfWeek(d)]}, ${Number(d.slice(8, 10))} ${MONTHS_LONG[Number(d.slice(5, 7)) - 1]}`;
 
+/** "Wed, 16 Dec" — compact enough for the persistent top bar on narrow phones. */
+export const compactDate = (d: LocalDate): string => `${WEEKDAYS[dayOfWeek(d)]}, ${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+
 /** A day in a sentence, within the coming week by name: "tomorrow", "Saturday", "Jan 6". Pair it with `on`/`until` via `onDay` and `untilDay`. */
 function dayWords(d: LocalDate, today: LocalDate): { text: string; named: boolean } {
   const ahead = daysBetween(today, d);

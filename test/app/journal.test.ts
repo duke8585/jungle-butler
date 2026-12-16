@@ -3,7 +3,7 @@ import type { HomeResponse, TaskView } from "../../shared/api";
 import type { Due } from "../../shared/care";
 import type { Instant, LocalDate, Plant, PlantId, Room, RoomId, Task, TaskId } from "../../shared/model";
 import { avatarHue } from "../../src/lib/avatar";
-import { longDate, onDay, untilDay } from "../../src/lib/format";
+import { compactDate, longDate, onDay, untilDay } from "../../src/lib/format";
 import { buildJournal, dueText, greeting, lede } from "../../src/lib/journal";
 import { doneLabel } from "../../src/lib/kinds";
 
@@ -168,7 +168,10 @@ describe("done button label", () => {
 });
 
 describe("date words", () => {
-  it("writes the date line", () => expect(longDate("2026-12-22" as LocalDate)).toBe("Tuesday, 22 December"));
+  it("writes the date line", () => {
+    expect(longDate("2026-12-22" as LocalDate)).toBe("Tuesday, 22 December");
+    expect(compactDate("2026-12-22" as LocalDate)).toBe("Tue, 22 Dec");
+  });
 
   it.each([
     ["2026-12-17", "tomorrow", "until tomorrow"],

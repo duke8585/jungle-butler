@@ -1,10 +1,10 @@
 import { useState } from "react";
-import type { HomeResponse, MeResponse } from "../../shared/api";
+import type { HomeResponse } from "../../shared/api";
 import type { LocalDate } from "../../shared/model";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
-import { ago, dueLabel, longDate } from "../lib/format";
+import { ago, dueLabel } from "../lib/format";
 import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
 import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
 import { useResource } from "../lib/resource";
@@ -128,31 +128,10 @@ function Journal({ home }: { home: HomeResponse }) {
   );
 }
 
-const SSO_NAME: Record<NonNullable<MeResponse["provider"]>, string> = {
-  google: "Google",
-  github: "GitHub",
-  dev: "Dev",
-};
-
 export function Home() {
   const { data, error } = useResource<HomeResponse>("/home");
-  const me = useResource<MeResponse>("/me").data;
-  const whoText = me ? (me.provider ? `${me.user} · ${SSO_NAME[me.provider]}` : me.user) : null;
   return (
     <main className="page home">
-      <div className="top-line">
-        <span>{data ? longDate(data.today) : ""}</span>
-        <div className="top-actions">
-          {whoText && (
-            <Link href="/settings" className="who-pill" aria-label={`Logged in as ${whoText}. Open settings`}>
-              {whoText}
-            </Link>
-          )}
-          <Link href="/settings" className="header-btn" aria-label="Settings: rooms, plants, log out">
-            ⚙
-          </Link>
-        </div>
-      </div>
       {error && <p className="err">{error}</p>}
       {!data && !error && <p className="muted">Loading</p>}
       {data && <Journal home={data} />}

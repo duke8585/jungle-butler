@@ -1,6 +1,8 @@
 import { Toaster } from "./components/Toaster";
+import { TopBar } from "./components/TopBar";
 import { Link, matchRoute, usePath } from "./lib/router";
 import { Home } from "./pages/Home";
+import { InfoPage } from "./pages/Info";
 import { PlantPage } from "./pages/Plant";
 import { PlantEditPage, PlantNewPage } from "./pages/PlantForm";
 import { SettingsPage } from "./pages/Settings";
@@ -13,6 +15,8 @@ function Page() {
       return <Home />;
     case "settings":
       return <SettingsPage />;
+    case "info":
+      return <InfoPage />;
     case "plantNew":
       return <PlantNewPage roomId={route.roomId} />;
     case "plant":
@@ -37,6 +41,7 @@ function Page() {
 export function App() {
   return (
     <>
+      <TopBar />
       <Page />
       <Toaster />
     </>

@@ -4,6 +4,7 @@ A plant care reminder for one household, self-hosted on Cloudflare Workers. Peop
 
 ## What the app does
 
+- A persistent top bar keeps the jungle-butler logo (home link), current date, logged-in user and SSO badge, an info page (`/info`), and Settings one tap away from every screen.
 - The home screen is a garden journal: a greeting, one sentence on what needs care, a card for each plant that is due or late, a compact "Coming up" list, and the latest notes of the household. The card's main button ("Watered", "Fertilized", ...) logs the task as done, and Undo within a few seconds takes it back. "Later…" opens a sheet to skip, snooze by 1, 2 or 7 days, or add a note. It follows the phone's light or dark setting.
 - A task that counts another task (fertilize with every 3rd watering) folds into its plant's line in Coming up ("water, feed in 2 waterings") until it is due.
 - Each plant gets a generated sticker icon (Workers AI), drawn when the plant is created and redrawn from the plant page with "New icon". Without one it shows its task emoji on a coloured tile.
