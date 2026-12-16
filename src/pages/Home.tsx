@@ -1,83 +1,104 @@
 import { useState } from "react";
 import type { HomeResponse } from "../../shared/api";
 import type { LocalDate } from "../../shared/model";
-import { Header } from "../components/Header";
+import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
-import { type AgendaRow, buildAgenda, type GroupId } from "../lib/agenda";
-import { dueLabel } from "../lib/format";
-import { afterLabel, kindIcon, kindLabel } from "../lib/kinds";
+import { dueLabel, longDate } from "../lib/format";
+import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
+import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
 import { useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
 
-/** Only what is due now gets a quick tick; a task a week out is not "done" yet. */
-const TICKABLE: ReadonlySet<GroupId> = new Set(["overdue", "today"]);
-
-function Row({ row, today, tickable, onMore }: { row: AgendaRow; today: LocalDate; tickable: boolean; onMore: () => void }) {
-  const { plant, room, task } = row;
-  const late = row.state === "due" && row.overdueDays > 0;
-  const when = row.state === "after" ? afterLabel(row.ofKind, row.remaining) : row.on <= today && !late ? "" : dueLabel(row.on, today);
+function Card({ card, onLater }: { card: DueCard; onLater: () => void }) {
+  const { plant, room, task } = card;
+  const { text, late } = dueText(card);
+  const done = doneLabel(task.kind);
   return (
-    <li className={`task-row ${late ? "late" : ""}`}>
-      <span className="kind-icon" aria-hidden="true">
-        {kindIcon(task.kind)}
-      </span>
-      <div className="task-main">
-        <Link href={plantHref(plant.id)} className="plant-link">
-          {plant.name}
-        </Link>
-        <span className="muted small">
-          {kindLabel(task.kind)} · {room.name}
+    <li className="care-card">
+      <Link href={plantHref(plant.id)} className="care-head" aria-label={`${plant.name}: open the plant`}>
+        <PlantAvatar plant={plant} kind={task.kind} size="lg" />
+        <span className="care-text">
+          <span className="plant-name">{plant.name}</span>
+          <span className="care-say">
+            {room.name} · <span className={late ? "late" : undefined}>{text}</span>
+          </span>
         </span>
-      </div>
-      {when && <span className="due">{when}</span>}
-      {tickable && (
+      </Link>
+      <div className="care-btns">
         <button
           type="button"
-          className="tick"
-          aria-label={`Mark ${kindLabel(task.kind)} for ${plant.name} done`}
+          className="primary"
+          aria-label={`${done}: ${plant.name}`}
           onClick={() => void logEvent({ kind: "done", plantId: plant.id, taskId: task.id }, `${plant.name}: ${task.kind} done`)}
         >
-          ✓
+          {isKnownKind(task.kind) && `${kindIcon(task.kind)} `}
+          {done}
         </button>
-      )}
-      <button type="button" className="more" aria-label={`More for ${kindLabel(task.kind)} of ${plant.name}: skip, snooze, note`} onClick={onMore}>
-        ⋯
-      </button>
+        <button type="button" aria-label={`Later: skip, snooze or note for ${plant.name}`} onClick={onLater}>
+          Later…
+        </button>
+      </div>
     </li>
   );
 }
 
-function Agenda({ home }: { home: HomeResponse }) {
+function ComingUp({ rows, today }: { rows: ComingRow[]; today: LocalDate }) {
+  return (
+    <>
+      <h2 className="journal-h">Coming up</h2>
+      <ul className="coming">
+        {rows.map((row) => (
+          <li key={row.task.id}>
+            <Link href={plantHref(row.plant.id)} className="coming-row">
+              <PlantAvatar plant={row.plant} kind={row.task.kind} size="sm" />
+              <span className="coming-text">
+                <span className="coming-name">{row.plant.name}</span>
+                <small>
+                  {row.room.name} · {row.parts.join(", ")}
+                </small>
+              </span>
+              {row.on && <span className="coming-date">{dueLabel(row.on, today)}</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Journal({ home }: { home: HomeResponse }) {
   const inFlight = useInFlight();
   const [target, setTarget] = useState<TaskTarget | null>(null);
-  const groups = buildAgenda(home)
-    .map((g) => ({ ...g, rows: g.rows.filter((r) => !inFlight.has(r.task.id)) }))
-    .filter((g) => g.rows.length > 0);
+  const journal = buildJournal(home);
+  const due = journal.due.filter((c) => !inFlight.has(c.task.id));
+  const shown = { ...journal, due };
+  const hasPlants = home.rooms.some((r) => r.plants.length > 0);
 
   return (
     <>
-      {groups.length === 0 && (
-        <p className="empty">
-          Nothing needs care right now. Plants and their tasks are in <Link href="/settings">Settings</Link>.
-        </p>
+      <h1 className="greeting">{greeting(new Date().getHours())}</h1>
+      <p className="lede">
+        {hasPlants ? (
+          lede(shown, home.today)
+        ) : (
+          <>
+            No plants yet. Add the first one in <Link href="/settings">Settings</Link>.
+          </>
+        )}
+      </p>
+      {due.length > 0 && (
+        <ul className="care-cards">
+          {due.map((card) => (
+            <Card
+              key={card.task.id}
+              card={card}
+              onLater={() => setTarget({ plantId: card.plant.id, taskId: card.task.id, plantName: card.plant.name, kind: card.task.kind })}
+            />
+          ))}
+        </ul>
       )}
-      {groups.map((g) => (
-        <section key={g.id} className="group">
-          <h2 className={g.id === "overdue" ? "late" : undefined}>{g.title}</h2>
-          <ul className="rows">
-            {g.rows.map((row) => (
-              <Row
-                key={row.task.id}
-                row={row}
-                today={home.today}
-                tickable={TICKABLE.has(g.id)}
-                onMore={() => setTarget({ plantId: row.plant.id, taskId: row.task.id, plantName: row.plant.name, kind: row.task.kind })}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {journal.coming.length > 0 && <ComingUp rows={journal.coming} today={home.today} />}
       {target && <TaskSheet target={target} today={home.today} onClose={() => setTarget(null)} />}
     </>
   );
@@ -86,20 +107,16 @@ function Agenda({ home }: { home: HomeResponse }) {
 export function Home() {
   const { data, error } = useResource<HomeResponse>("/home");
   return (
-    <>
-      <Header
-        title="jungle-butler"
-        action={
-          <Link href="/settings" className="header-btn" aria-label="Settings: rooms, plants, log out">
-            ⚙
-          </Link>
-        }
-      />
-      <main className="page">
-        {error && <p className="err">{error}</p>}
-        {!data && !error && <p className="muted">Loading</p>}
-        {data && <Agenda home={data} />}
-      </main>
-    </>
+    <main className="page home">
+      <div className="top-line">
+        <span>{data ? longDate(data.today) : ""}</span>
+        <Link href="/settings" className="header-btn" aria-label="Settings: rooms, plants, log out">
+          ⚙
+        </Link>
+      </div>
+      {error && <p className="err">{error}</p>}
+      {!data && !error && <p className="muted">Loading</p>}
+      {data && <Journal home={data} />}
+    </main>
   );
 }

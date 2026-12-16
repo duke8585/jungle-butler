@@ -1,7 +1,7 @@
 /** The home screen's data shape: every active task, bucketed by when it needs care. Pure, so it is tested without a browser. */
 import type { HomeResponse } from "../../shared/api";
 import { addDays } from "../../shared/date";
-import type { LocalDate, Plant, Room, Task } from "../../shared/model";
+import type { LocalDate, Plant, Room, Task, TaskId } from "../../shared/model";
 
 export const GROUPS = [
   { id: "overdue", title: "Overdue" },
@@ -14,7 +14,7 @@ export type GroupId = (typeof GROUPS)[number]["id"];
 export type AgendaRow = { plant: Plant; room: Room; task: Task } & (
   | { state: "due"; on: LocalDate; overdueDays: number }
   /** `ofKind` is the kind of the task being counted, so the label can say "waterings". */
-  | { state: "after"; remaining: number; ofKind: string }
+  | { state: "after"; remaining: number; ofKind: string; ofTaskId: TaskId }
 );
 
 export type AgendaGroup = { id: GroupId; title: string; rows: AgendaRow[] };
@@ -54,6 +54,7 @@ export function buildAgenda(home: HomeResponse): AgendaGroup[] {
             state: "after",
             remaining: due.remaining,
             ofKind: tasks.find((t) => t.task.id === due.ofTaskId)?.task.kind ?? "task",
+            ofTaskId: due.ofTaskId,
           });
       }
     }

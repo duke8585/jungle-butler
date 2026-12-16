@@ -1,13 +1,22 @@
 import type { Trigger } from "../../shared/model";
 
 /** Task kinds are free text. These are the ones the app knows how to dress; any other kind gets the default. */
-type KindInfo = { icon: string; label: string /** What one completed task is called when another task counts it: "after 2 waterings". */; noun: string };
+type KindInfo = {
+  icon: string;
+  label: string;
+  /** What one completed task is called when another task counts it: "after 2 waterings". */
+  noun: string;
+  /** The action in a sentence about the plant: "water today", "feed in 2 waterings". */
+  verb: string;
+  /** The button that records the task as done. */
+  done: string;
+};
 
 const KNOWN = new Map<string, KindInfo>([
-  ["water", { icon: "💧", label: "Water", noun: "watering" }],
-  ["fertilize", { icon: "🌱", label: "Fertilize", noun: "fertilizing" }],
-  ["repot", { icon: "🪴", label: "Repot", noun: "repotting" }],
-  ["treat-pests", { icon: "🐛", label: "Treat pests", noun: "pest treatment" }],
+  ["water", { icon: "💧", label: "Water", noun: "watering", verb: "water", done: "Watered" }],
+  ["fertilize", { icon: "🌱", label: "Fertilize", noun: "fertilizing", verb: "feed", done: "Fertilized" }],
+  ["repot", { icon: "🪴", label: "Repot", noun: "repotting", verb: "repot", done: "Repotted" }],
+  ["treat-pests", { icon: "🐛", label: "Treat pests", noun: "pest treatment", verb: "treat pests", done: "Treated" }],
 ]);
 
 export const KIND_SUGGESTIONS = [...KNOWN.keys()];
@@ -18,7 +27,18 @@ export const kindIcon = (kind: string): string => KNOWN.get(normalize(kind))?.ic
 
 export const kindLabel = (kind: string): string => KNOWN.get(normalize(kind))?.label ?? kind;
 
-const kindNoun = (kind: string): string => KNOWN.get(normalize(kind))?.noun ?? kind;
+export const kindNoun = (kind: string): string => KNOWN.get(normalize(kind))?.noun ?? kind;
+
+export const kindVerb = (kind: string): string => KNOWN.get(normalize(kind))?.verb ?? kind;
+
+/** The label of the button that marks a task done: "Watered", "Fertilized", otherwise "Done". */
+export const doneLabel = (kind: string): string => KNOWN.get(normalize(kind))?.done ?? "Done";
+
+export const isKnownKind = (kind: string): boolean => KNOWN.has(normalize(kind));
+
+/** "feed in 2 waterings", "feed with next watering": a task that waits on `remaining` more of another kind. */
+export const waitingText = (kind: string, ofKind: string, remaining: number): string =>
+  remaining === 1 ? `${kindVerb(kind)} with next ${kindNoun(ofKind)}` : `${kindVerb(kind)} in ${kindCount(ofKind, remaining)}`;
 
 /** `count` of the kind's noun: "1 watering", "2 waterings". */
 const kindCount = (kind: string, count: number): string => `${count} ${kindNoun(kind)}${count === 1 ? "" : "s"}`;
