@@ -250,6 +250,7 @@ describe("MCP tools", () => {
       "upsert_room",
       "upsert_plant",
       "upsert_task",
+      "get_photo",
       "get_plant_icon",
       "redraw_plant_icon",
     ]);
@@ -295,6 +296,7 @@ describe("MCP tools", () => {
     expect(created.isError).toBeFalsy();
     const plantId = created.data.plant.id as string;
     expect(created.data.url).toBe(`${TEST_ORIGIN}/plants/${plantId}`);
+    expect(created.data.addPhotoUrl).toBe(`${TEST_ORIGIN}/plants/${plantId}?photo=1`);
     await drain();
     expect(run).toHaveBeenCalledTimes(1);
 
@@ -342,12 +344,25 @@ describe("MCP tools", () => {
     // Water is no longer due today
     expect((await callTool(token, "list_due")).data.items).toEqual([]);
 
-    // Timeline shows newest first
+    // Timeline shows newest first, and get_photo returns stored event photos as MCP image content
+    const photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7, 7, 7]);
+    const photoKey = `photos/${plantId}/${noteRes.data.event.id}/ph1.jpg`;
+    objects.set(photoKey, { bytes: photoBytes, contentType: "image/jpeg" });
+    sqlite
+      .prepare("INSERT INTO photos (id, event_id, r2_key, width, height, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run("ph1", noteRes.data.event.id, photoKey, 800, 600, photoBytes.byteLength, "2026-12-16T10:00:00.000Z");
+
     const tl = await callTool(token, "plant_timeline", { plantId, limit: 10 });
     expect(tl.data.timeline.map((e: { kind: string; by: string }) => [e.kind, e.by])).toEqual([
       ["note", "sam"],
       ["done", "sam"],
     ]);
+    expect(tl.data.photos).toEqual([expect.objectContaining({ id: "ph1", eventId: noteRes.data.event.id, width: 800, height: 600 })]);
+
+    const gotPhoto = await callTool(token, "get_photo", { photoId: "ph1" });
+    expect(gotPhoto.isError).toBeFalsy();
+    expect(gotPhoto.content[0]).toEqual({ type: "image", data: btoa(String.fromCharCode(...photoBytes)), mimeType: "image/jpeg" });
+    expect((await callTool(token, "get_photo", { photoId: "nope" })).isError).toBe(true);
 
     // Delete the done event and verify water is due today again
     const del = await callTool(token, "delete_event", { eventId: doneRes.data.event.id });

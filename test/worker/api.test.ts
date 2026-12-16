@@ -497,3 +497,75 @@ describe("plant icons", () => {
     expect((await api("POST", "/icons/backfill", undefined, null)).status).toBe(401);
   });
 });
+
+describe("timeline photos", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6]);
+
+  async function upload(path: string, fields: { file?: Blob; width?: number; height?: number; note?: string; taskId?: string }, as: User | null = "sam") {
+    const form = new FormData();
+    if (fields.file) form.append("file", fields.file, "pic.jpg");
+    if (fields.width !== undefined) form.append("width", String(fields.width));
+    if (fields.height !== undefined) form.append("height", String(fields.height));
+    if (fields.note !== undefined) form.append("note", fields.note);
+    if (fields.taskId !== undefined) form.append("taskId", fields.taskId);
+    const ctx = { waitUntil: (p: Promise<unknown>) => background.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const res = await app.fetch(await authedRequest(`https://jb.example/api${path}`, { method: "POST", body: form, as }), env as never, ctx);
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : null };
+  }
+
+  it("uploads a photo note (with or without text), attaches extra photos, serves them privately and cleans R2 on event delete", async () => {
+    const { plant } = await household();
+    const res = await upload(`/plants/${plant.id}/photos`, { file: new Blob([JPEG], { type: "image/jpeg" }), width: 1200, height: 900, note: "Fresh leaf" });
+    expect(res.status).toBe(201);
+    expect(res.json.event).toMatchObject({ kind: "note", by: "sam", note: "Fresh leaf" });
+    expect(res.json.photo).toMatchObject({ eventId: res.json.event.id, width: 1200, height: 900, bytes: JPEG.byteLength });
+
+    const second = await upload(`/events/${res.json.event.id}/photos`, { file: new Blob([PNG], { type: "image/png" }), width: 400, height: 300 });
+    expect(second.status).toBe(201);
+
+    // Served privately with immutable cache & nosniff
+    const unauth = await app.fetch(await authedRequest(`https://jb.example/api/photos/${res.json.photo.id}`, { as: null }), env as never);
+    expect(unauth.status).toBe(401);
+    const imgRes = await app.fetch(await authedRequest(`https://jb.example/api/photos/${res.json.photo.id}`), env as never);
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers.get("content-type")).toBe("image/jpeg");
+    expect(imgRes.headers.get("cache-control")).toContain("immutable");
+    expect(imgRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await imgRes.arrayBuffer())).toEqual(JPEG);
+
+    // Appears in plant detail and home recentNotes
+    const detail = (await api("GET", `/plants/${plant.id}`)).json;
+    expect(detail.photos.map((p: Json) => p.id)).toEqual([res.json.photo.id, second.json.photo.id]);
+    const h = await home();
+    expect(h.recentNotes[0].photos.map((p: Json) => p.id)).toEqual([res.json.photo.id, second.json.photo.id]);
+
+    // Deleting one photo removes its R2 object
+    expect((await api("DELETE", `/photos/${second.json.photo.id}`)).status).toBe(204);
+    expect(objects.size).toBe(1);
+
+    // Deleting the event cascades the remaining photo row and deletes its R2 object
+    expect((await api("DELETE", `/events/${res.json.event.id}`)).status).toBe(204);
+    expect(objects.size).toBe(0);
+    expect((await api("GET", `/photos/${res.json.photo.id}`)).status).toBe(404);
+  });
+
+  it("allows photo-only notes with no text and rejects spoofed non-image uploads", async () => {
+    const { plant } = await household();
+    const photoOnly = await upload(`/plants/${plant.id}/photos`, { file: new Blob([JPEG], { type: "image/jpeg" }), width: 800, height: 600 });
+    expect(photoOnly.status).toBe(201);
+    expect(photoOnly.json.event.note).toBeNull();
+
+    const htmlSpoof = await upload(`/plants/${plant.id}/photos`, {
+      file: new Blob([new TextEncoder().encode("<script>alert(1)</script>")], { type: "image/jpeg" }),
+      width: 800,
+      height: 600,
+    });
+    expect(htmlSpoof.status).toBe(400);
+    expect(htmlSpoof.json.error).toBe("unsupported_media_type");
+
+    const badDim = await upload(`/plants/${plant.id}/photos`, { file: new Blob([JPEG], { type: "image/jpeg" }), width: 0, height: 600 });
+    expect(badDim.status).toBe(400);
+  });
+});

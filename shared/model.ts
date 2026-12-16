@@ -9,10 +9,12 @@ export const RoomIdSchema = z.string().min(1).brand<"RoomId">();
 export const PlantIdSchema = z.string().min(1).brand<"PlantId">();
 export const TaskIdSchema = z.string().min(1).brand<"TaskId">();
 export const EventIdSchema = z.string().min(1).brand<"EventId">();
+export const PhotoIdSchema = z.string().min(1).brand<"PhotoId">();
 export type RoomId = z.infer<typeof RoomIdSchema>;
 export type PlantId = z.infer<typeof PlantIdSchema>;
 export type TaskId = z.infer<typeof TaskIdSchema>;
 export type EventId = z.infer<typeof EventIdSchema>;
+export type PhotoId = z.infer<typeof PhotoIdSchema>;
 
 /** A UTC instant, always `toISOString()` shaped so that string order is time order. */
 export const InstantSchema = z.iso
@@ -82,6 +84,15 @@ export type CareEvent = {
   at: Instant;
   note: string | null;
 } & ({ kind: "done" | "skip"; taskId: TaskId } | { kind: "snooze"; taskId: TaskId; until: LocalDate } | { kind: "note"; taskId: TaskId | null });
+
+export type Photo = {
+  id: PhotoId;
+  eventId: EventId;
+  width: number;
+  height: number;
+  bytes: number;
+  createdAt: Instant;
+};
 
 export type Settings = {
   timezone: string;

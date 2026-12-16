@@ -5,6 +5,7 @@ import {
   type CareEvent,
   type LocalDate,
   LocalDateSchema,
+  type Photo,
   type Plant,
   PlantIdSchema,
   type Room,
@@ -19,10 +20,10 @@ export type TaskView = { task: Task; due: Due };
 export type HomeResponse = {
   today: LocalDate;
   rooms: { room: Room; plants: { plant: Plant; tasks: TaskView[] }[] }[];
-  /** The newest notes of the household, newest first, each with the plant it is about. */
-  recentNotes: { event: CareEvent; plant: Plant }[];
+  /** The newest notes of the household, newest first, each with the plant it is about and any attached photos. */
+  recentNotes: { event: CareEvent; plant: Plant; photos?: Photo[] }[];
 };
-export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[] };
+export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[]; photos: Photo[] };
 export type ArchivedResponse = { plants: { plant: Plant; roomName: string | null }[] };
 export type MeResponse = { user: string; provider: "google" | "github" | "dev" | null; linkedProviders: ("google" | "github")[] };
 

@@ -4,7 +4,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { EventCreateSchema, PlantCreateSchema, PlantPatchSchema, RoomCreateSchema, RoomPatchSchema, TaskCreateSchema, TaskPatchSchema } from "../shared/api";
-import { EventIdSchema, LocalDateSchema, PlantIdSchema, RoomIdSchema, SeasonOverrideSchema, TaskIdSchema, TriggerSchema } from "../shared/model";
+import { EventIdSchema, LocalDateSchema, PhotoIdSchema, PlantIdSchema, RoomIdSchema, SeasonOverrideSchema, TaskIdSchema, TriggerSchema } from "../shared/model";
 import type { User } from "../shared/user";
 import type { IconEnv } from "./icons";
 import * as service from "./service";
@@ -33,6 +33,7 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
 const plantUrl = (origin: string, id: string): string => `${origin}/plants/${encodeURIComponent(id)}`;
+const addPhotoUrl = (origin: string, id: string): string => `${plantUrl(origin, id)}?photo=1`;
 
 /** Drop undefined keys so strict Zod schemas only see what the caller actually sent. */
 const defined = <T extends Record<string, unknown>>(obj: T): Record<string, unknown> =>
@@ -64,7 +65,7 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
       instructions: [
         `jungle-butler is a household plant care reminder. You act as ${user}; every logged event is attributed to ${user}.`,
         "Call list_plants to see existing rooms and plants, or list_due to check what needs care now or soon.",
-        "When adding plants (e.g. during a room walk), create the plant with upsert_plant (which starts generating its sticker icon and returns its app url), then add care tasks with upsert_task. Share the plant url so the user can open it in the app.",
+        "When adding plants (e.g. during a room walk), create the plant with upsert_plant (which starts generating its sticker icon and returns its app url and addPhotoUrl), then add care tasks with upsert_task. Share the addPhotoUrl so the user can snap or pick a photo in one tap.",
         "Task triggers: after_days (N days after last done/skip, best for watering), every_days (fixed schedule every N days from startDate), every_nth (every Nth completion of another task on the same plant, e.g. fertilize with every 3rd watering).",
       ].join(" "),
     },
@@ -184,7 +185,7 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
     },
     ({ eventId }) =>
       runTool(async () => {
-        await service.removeEvent(env.DB, EventIdSchema.parse(eventId));
+        await service.removeEvent(env, EventIdSchema.parse(eventId));
         return ok({ deleted: true, eventId });
       }),
   );
@@ -231,7 +232,7 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
         const plant = id
           ? await service.patchPlant(env.DB, now, PlantIdSchema.parse(id), PlantPatchSchema.parse(payload))
           : await service.createPlant(env, waitUntil, now, PlantCreateSchema.parse(payload));
-        return ok({ plant, url: plantUrl(origin, plant.id) });
+        return ok({ plant, url: plantUrl(origin, plant.id), addPhotoUrl: addPhotoUrl(origin, plant.id) });
       }),
   );
 
@@ -259,6 +260,28 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
           ? await service.patchTask(env.DB, now, TaskIdSchema.parse(id), TaskPatchSchema.parse(payload))
           : await service.createTask(env.DB, now, TaskCreateSchema.parse(payload));
         return ok({ task });
+      }),
+  );
+
+  server.registerTool(
+    "get_photo",
+    {
+      description: "Fetch one timeline photo by id as MCP image content. Use plant_timeline first to get photo ids.",
+      inputSchema: z.object({
+        photoId: z.string().min(1).describe("The photo id from plant_timeline."),
+      }),
+      annotations: READ,
+    },
+    ({ photoId }) =>
+      runTool(async () => {
+        const { photo, object, mimeType } = await service.getPhotoObject(env, PhotoIdSchema.parse(photoId));
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        return {
+          content: [
+            { type: "image", data: bytesToBase64(bytes), mimeType },
+            { type: "text", text: JSON.stringify({ photo }) },
+          ],
+        };
       }),
   );
 
@@ -296,7 +319,7 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
     ({ plantId }) =>
       runTool(async () => {
         const plant = await service.redrawPlantIcon(env, PlantIdSchema.parse(plantId));
-        return ok({ plant, url: plantUrl(origin, plant.id) });
+        return ok({ plant, url: plantUrl(origin, plant.id), addPhotoUrl: addPhotoUrl(origin, plant.id) });
       }),
   );
 

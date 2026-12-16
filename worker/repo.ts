@@ -12,6 +12,9 @@ import {
   type Instant,
   InstantSchema,
   LocalDateSchema,
+  type Photo,
+  type PhotoId,
+  PhotoIdSchema,
   type Plant,
   type PlantId,
   PlantIdSchema,
@@ -110,6 +113,32 @@ const EventRow = z
     return { ...base, kind: r.kind, taskId: r.task_id };
   });
 
+export type StoredPhoto = Photo & { r2Key: string };
+
+const PhotoRow = z
+  .object({
+    id: PhotoIdSchema,
+    event_id: EventIdSchema,
+    r2_key: z.string().min(1),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    bytes: z.number().int().positive(),
+    created_at: InstantSchema,
+  })
+  .transform(
+    (r): StoredPhoto => ({
+      id: r.id,
+      eventId: r.event_id,
+      r2Key: r.r2_key,
+      width: r.width,
+      height: r.height,
+      bytes: r.bytes,
+      createdAt: r.created_at,
+    }),
+  );
+
+export const publicPhoto = ({ r2Key: _r2Key, ...photo }: StoredPhoto): Photo => photo;
+
 const SettingsRow = z
   .object({ timezone: z.string().refine(isTimezone), winter_months: z.string(), factor_summer: z.number().positive(), factor_winter: z.number().positive() })
   .transform(
@@ -157,6 +186,7 @@ const ROOM = "id, name, position, created_at";
 const PLANT = "id, room_id, name, species, notes, icon_key, created_at, archived_at";
 const TASK = "id, plant_id, kind, trigger, fixed, every_days, every_nth, of_task_id, start_date, active_until, season_factor_override, created_at, archived_at";
 const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
+const PHOTO = "id, event_id, r2_key, width, height, bytes, created_at";
 
 export const listRooms = (db: D1Database) => rows(db, RoomRow, `SELECT ${ROOM} FROM rooms ORDER BY position, name`);
 export const getRoom = (db: D1Database, id: RoomId) => row(db, RoomRow, `SELECT ${ROOM} FROM rooms WHERE id = ?1`, id);
@@ -322,3 +352,55 @@ export async function insertEvent(db: D1Database, now: Instant, by: User, input:
 }
 
 export const deleteEvent = (db: D1Database, id: EventId) => run(db, "DELETE FROM events WHERE id = ?1", id);
+
+export async function insertPhotoNoteEvent(
+  db: D1Database,
+  now: Instant,
+  by: User,
+  input: { plantId: PlantId; taskId?: TaskId | null; note?: string | null },
+): Promise<CareEvent> {
+  const id = crypto.randomUUID();
+  await run(
+    db,
+    "INSERT INTO events (id, plant_id, task_id, kind, snooze_until, note, by_user, at) VALUES (?1, ?2, ?3, 'note', NULL, ?4, ?5, ?6)",
+    id,
+    input.plantId,
+    input.taskId ?? null,
+    input.note ?? null,
+    by,
+    now,
+  );
+  return (await getEvent(db, id as EventId))!;
+}
+
+export const getPhoto = (db: D1Database, id: PhotoId) => row(db, PhotoRow, `SELECT ${PHOTO} FROM photos WHERE id = ?1`, id);
+
+export const listPhotosByEvent = (db: D1Database, eventId: EventId) =>
+  rows(db, PhotoRow, `SELECT ${PHOTO} FROM photos WHERE event_id = ?1 ORDER BY created_at, rowid`, eventId);
+
+export async function listPhotosForEvents(db: D1Database, eventIds: readonly EventId[]): Promise<StoredPhoto[]> {
+  if (eventIds.length === 0) return [];
+  const placeholders = eventIds.map((_, i) => `?${i + 1}`).join(", ");
+  return rows(db, PhotoRow, `SELECT ${PHOTO} FROM photos WHERE event_id IN (${placeholders}) ORDER BY created_at, rowid`, ...eventIds);
+}
+
+export async function insertPhoto(
+  db: D1Database,
+  now: Instant,
+  input: { id: PhotoId; eventId: EventId; r2Key: string; width: number; height: number; bytes: number },
+): Promise<StoredPhoto> {
+  await run(
+    db,
+    "INSERT INTO photos (id, event_id, r2_key, width, height, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    input.id,
+    input.eventId,
+    input.r2Key,
+    input.width,
+    input.height,
+    input.bytes,
+    now,
+  );
+  return (await getPhoto(db, input.id))!;
+}
+
+export const deletePhoto = (db: D1Database, id: PhotoId) => run(db, "DELETE FROM photos WHERE id = ?1", id);

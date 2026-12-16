@@ -11,7 +11,7 @@ import {
   TaskCreateSchema,
   TaskPatchSchema,
 } from "../shared/api";
-import { EventIdSchema, PlantIdSchema, RoomIdSchema, TaskIdSchema } from "../shared/model";
+import { EventIdSchema, PhotoIdSchema, PlantIdSchema, RoomIdSchema, TaskIdSchema } from "../shared/model";
 import type { User } from "../shared/user";
 import { type AuthEnv, authRoutes, linkedProviders, PUBLIC_PATHS, renewSession, sessionInfo, sessionUser, unauthenticated } from "./auth";
 import { backfillIcons } from "./icons";
@@ -27,6 +27,17 @@ async function body<S extends z.ZodType>(c: Context<Env>, schema: S): Promise<z.
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) throw new service.ServiceError(400, "invalid_body", z.prettifyError(parsed.error));
   return parsed.data;
+}
+
+async function readPhotoForm(c: Context<Env>): Promise<{ upload: service.PhotoUpload; form: FormData }> {
+  const form = await c.req.formData().catch(() => null);
+  if (!form) throw new service.ServiceError(400, "invalid_body", "Expected multipart form data.");
+  const file = form.get("file");
+  if (!(file instanceof Blob)) throw new service.ServiceError(400, "missing_file", "Missing image file.");
+  return {
+    upload: { bytes: new Uint8Array(await file.arrayBuffer()), width: Number(form.get("width")), height: Number(form.get("height")) },
+    form,
+  };
 }
 
 /** `now` is injectable so tests control today and the event timestamps. */
@@ -68,7 +79,38 @@ export function createApp(now: () => Date = () => new Date()) {
   app.post("/events", async (c) => c.json({ event: await service.createEvent(c.env.DB, now, c.get("user"), await body(c, EventCreateSchema)) }, 201));
 
   app.delete("/events/:id", async (c) => {
-    await service.removeEvent(c.env.DB, EventIdSchema.parse(c.req.param("id")));
+    await service.removeEvent(c.env, EventIdSchema.parse(c.req.param("id")));
+    return c.body(null, 204);
+  });
+
+  app.post("/plants/:id/photos", async (c) => {
+    const plantId = PlantIdSchema.parse(c.req.param("id"));
+    const { upload, form } = await readPhotoForm(c);
+    const rawNote = form.get("note");
+    const rawTaskId = form.get("taskId");
+    const note = typeof rawNote === "string" ? rawNote : null;
+    const taskId = typeof rawTaskId === "string" && rawTaskId.trim() ? TaskIdSchema.parse(rawTaskId.trim()) : null;
+    return c.json(await service.createPhotoNote(c.env, now, c.get("user"), { plantId, taskId, note, upload }), 201);
+  });
+
+  app.post("/events/:id/photos", async (c) => {
+    const { upload } = await readPhotoForm(c);
+    return c.json({ photo: await service.addEventPhoto(c.env, now, EventIdSchema.parse(c.req.param("id")), upload) }, 201);
+  });
+
+  app.get("/photos/:id", async (c) => {
+    const { object, mimeType } = await service.getPhotoObject(c.env, PhotoIdSchema.parse(c.req.param("id")));
+    return new Response(object.body, {
+      headers: {
+        "content-type": mimeType,
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  });
+
+  app.delete("/photos/:id", async (c) => {
+    await service.removePhoto(c.env, PhotoIdSchema.parse(c.req.param("id")));
     return c.body(null, 204);
   });
 

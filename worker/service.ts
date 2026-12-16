@@ -5,7 +5,23 @@
 import type { ArchivedResponse, EventCreate, HomeResponse, PlantResponse } from "../shared/api";
 import { type DueTask, dueWithin, nextDue } from "../shared/care";
 import { localDateOf } from "../shared/date";
-import type { CareEvent, EventId, Instant, LocalDate, Plant, PlantId, Room, RoomId, SeasonOverride, Settings, Task, TaskId, Trigger } from "../shared/model";
+import type {
+  CareEvent,
+  EventId,
+  Instant,
+  LocalDate,
+  Photo,
+  PhotoId,
+  Plant,
+  PlantId,
+  Room,
+  RoomId,
+  SeasonOverride,
+  Settings,
+  Task,
+  TaskId,
+  Trigger,
+} from "../shared/model";
 import type { User } from "../shared/user";
 import { generateIcon, generateIconLater, type IconEnv } from "./icons";
 import * as repo from "./repo";
@@ -63,6 +79,12 @@ export async function getHome(db: D1Database, now: () => Date): Promise<HomeResp
     repo.listCareEvents(db),
     repo.recentNotes(db, JOURNAL_NOTES),
   ]);
+  const notePhotos = (
+    await repo.listPhotosForEvents(
+      db,
+      notes.map((n) => n.id),
+    )
+  ).map(repo.publicPhoto);
   return {
     today,
     rooms: rooms.map((room) => ({
@@ -76,7 +98,9 @@ export async function getHome(db: D1Database, now: () => Date): Promise<HomeResp
     })),
     recentNotes: notes.flatMap((event) => {
       const plant = plants.find((p) => p.id === event.plantId);
-      return plant ? [{ event, plant }] : [];
+      if (!plant) return [];
+      const photos = notePhotos.filter((p) => p.eventId === event.id);
+      return [{ event, plant, ...(photos.length > 0 ? { photos } : {}) }];
     }),
   };
 }
@@ -116,11 +140,18 @@ export async function getPlantDetail(db: D1Database, id: PlantId, now: () => Dat
     repo.listCareEvents(db, id),
     repo.timeline(db, id, limit),
   ]);
+  const photos = (
+    await repo.listPhotosForEvents(
+      db,
+      history.map((e) => e.id),
+    )
+  ).map(repo.publicPhoto);
   return {
     today,
     plant: found(plant, "plant"),
     tasks: tasks.map((task) => ({ task, due: nextDue(task, events, settings, today) })),
     timeline: history,
+    photos,
   };
 }
 
@@ -154,8 +185,131 @@ export async function createEvent(db: D1Database, now: () => Date, user: User, i
   return repo.insertEvent(db, stamp(now), user, input);
 }
 
-export async function removeEvent(db: D1Database, id: EventId): Promise<void> {
-  if (!(await repo.deleteEvent(db, id))) throw new ServiceError(404, "event_not_found");
+export async function removeEvent(env: Pick<IconEnv, "DB" | "PHOTOS">, id: EventId): Promise<void> {
+  const photos = await repo.listPhotosByEvent(env.DB, id);
+  if (!(await repo.deleteEvent(env.DB, id))) throw new ServiceError(404, "event_not_found");
+  await Promise.all(photos.map((p) => env.PHOTOS.delete(p.r2Key)));
+}
+
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTO_DIM = 10_000;
+
+type ImageKind = { mimeType: "image/jpeg" | "image/webp" | "image/png"; ext: "jpg" | "webp" | "png" };
+
+function detectImage(bytes: Uint8Array): ImageKind | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { mimeType: "image/jpeg", ext: "jpg" };
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return { mimeType: "image/webp", ext: "webp" };
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  )
+    return { mimeType: "image/png", ext: "png" };
+  return null;
+}
+
+export type PhotoUpload = { bytes: Uint8Array; width: number; height: number };
+
+function validatePhotoUpload({ bytes, width, height }: PhotoUpload): ImageKind {
+  if (bytes.byteLength === 0) throw new ServiceError(400, "empty_photo", "Photo file is empty.");
+  if (bytes.byteLength > MAX_PHOTO_BYTES) throw new ServiceError(400, "photo_too_large", "Photo must be at most 5 MB.");
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_PHOTO_DIM || height > MAX_PHOTO_DIM) {
+    throw new ServiceError(400, "bad_dimensions", "Invalid photo dimensions.");
+  }
+  const kind = detectImage(bytes);
+  if (!kind) throw new ServiceError(400, "unsupported_media_type", "Only JPEG, WebP, or PNG images are supported.");
+  return kind;
+}
+
+export async function addEventPhoto(env: Pick<IconEnv, "DB" | "PHOTOS">, now: () => Date, eventId: EventId, upload: PhotoUpload): Promise<Photo> {
+  const kind = validatePhotoUpload(upload);
+  const event = found(await repo.getEvent(env.DB, eventId), "event");
+  const photoId = crypto.randomUUID() as PhotoId;
+  const r2Key = `photos/${event.plantId}/${event.id}/${photoId}.${kind.ext}`;
+  await env.PHOTOS.put(r2Key, upload.bytes, { httpMetadata: { contentType: kind.mimeType } });
+  try {
+    const stored = await repo.insertPhoto(env.DB, stamp(now), {
+      id: photoId,
+      eventId: event.id,
+      r2Key,
+      width: upload.width,
+      height: upload.height,
+      bytes: upload.bytes.byteLength,
+    });
+    return repo.publicPhoto(stored);
+  } catch (err) {
+    await env.PHOTOS.delete(r2Key);
+    throw err;
+  }
+}
+
+export async function createPhotoNote(
+  env: Pick<IconEnv, "DB" | "PHOTOS">,
+  now: () => Date,
+  user: User,
+  input: { plantId: PlantId; taskId?: TaskId | null; note?: string | null; upload: PhotoUpload },
+): Promise<{ event: CareEvent; photo: Photo }> {
+  const kind = validatePhotoUpload(input.upload);
+  if (!(await repo.getPlant(env.DB, input.plantId))) throw new ServiceError(400, "unknown_plant");
+  if (input.taskId) {
+    const task = await repo.getTask(env.DB, input.taskId);
+    if (!task || task.plantId !== input.plantId) throw new ServiceError(400, "unknown_task", "taskId is not a task of that plant");
+    if (task.archivedAt) throw new ServiceError(409, "task_archived");
+  }
+  const trimmedNote = input.note?.trim() || null;
+  if (trimmedNote && trimmedNote.length > 2000) throw new ServiceError(400, "invalid_body", "Note must be at most 2000 characters.");
+  const ts = stamp(now);
+  const event = await repo.insertPhotoNoteEvent(env.DB, ts, user, { plantId: input.plantId, taskId: input.taskId ?? null, note: trimmedNote });
+  const photoId = crypto.randomUUID() as PhotoId;
+  const r2Key = `photos/${event.plantId}/${event.id}/${photoId}.${kind.ext}`;
+  try {
+    await env.PHOTOS.put(r2Key, input.upload.bytes, { httpMetadata: { contentType: kind.mimeType } });
+    const stored = await repo.insertPhoto(env.DB, ts, {
+      id: photoId,
+      eventId: event.id,
+      r2Key,
+      width: input.upload.width,
+      height: input.upload.height,
+      bytes: input.upload.bytes.byteLength,
+    });
+    return { event, photo: repo.publicPhoto(stored) };
+  } catch (err) {
+    await repo.deleteEvent(env.DB, event.id);
+    await env.PHOTOS.delete(r2Key);
+    throw err;
+  }
+}
+
+export async function getPhotoObject(env: Pick<IconEnv, "DB" | "PHOTOS">, id: PhotoId): Promise<{ photo: Photo; object: R2ObjectBody; mimeType: string }> {
+  const stored = found(await repo.getPhoto(env.DB, id), "photo");
+  const object = await env.PHOTOS.get(stored.r2Key);
+  if (!object) throw new ServiceError(404, "photo_not_found");
+  const mimeType =
+    object.httpMetadata?.contentType ?? (stored.r2Key.endsWith(".webp") ? "image/webp" : stored.r2Key.endsWith(".png") ? "image/png" : "image/jpeg");
+  return { photo: repo.publicPhoto(stored), object, mimeType };
+}
+
+export async function removePhoto(env: Pick<IconEnv, "DB" | "PHOTOS">, id: PhotoId): Promise<void> {
+  const stored = found(await repo.getPhoto(env.DB, id), "photo");
+  await repo.deletePhoto(env.DB, id);
+  await env.PHOTOS.delete(stored.r2Key);
 }
 
 export async function createRoom(db: D1Database, now: () => Date, input: { name: string; position?: number }): Promise<Room> {
