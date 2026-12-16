@@ -7,6 +7,7 @@ const FIELDS: Record<string, string> = {
   species: "Species",
   notes: "Notes",
   note: "Note",
+  startDate: "Start date",
   activeUntil: "Stop after",
   "trigger.days": "Days",
   "trigger.n": "Count",

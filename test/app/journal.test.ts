@@ -21,11 +21,12 @@ const plant = (name: string): Plant => ({
   createdAt: at,
   archivedAt: null,
 });
-const task = (id: string, plantId: string, kind = "water", trigger: Task["trigger"] = { type: "every_days", days: 7 }): Task => ({
+const task = (id: string, plantId: string, kind = "water", trigger: Task["trigger"] = { type: "after_days", days: 7 }): Task => ({
   id: id as TaskId,
   plantId: plantId as PlantId,
   kind,
   trigger,
+  startDate: null,
   activeUntil: null,
   seasonOverride: null,
   createdAt: at,
@@ -76,7 +77,10 @@ describe("lede", () => {
     const repot = task("m-r", "Monstera", "repot");
     expect(ledeOf({ Monstera: [view(fert, due("2026-12-16")), view(repot, due("2026-12-16"))] })).toBe("Monstera needs fertilizing. Monstera needs repotting.");
     expect(ledeOf({ A: [view(task("a", "A", "mist"), due("2026-12-16"))], B: [view(task("b", "B", "mist"), due("2026-12-16"))] })).toBe(
-      "Two plants need mist.",
+      "Two plants need misting.",
+    );
+    expect(ledeOf({ A: [view(task("a", "A", "rotate"), due("2026-12-16"))], B: [view(task("b", "B", "rotate"), due("2026-12-16"))] })).toBe(
+      "Two plants need rotate.",
     );
   });
 
@@ -157,8 +161,9 @@ describe("done button label", () => {
   it.each([
     ["water", "Watered"],
     ["Fertilize", "Fertilized"],
+    ["mist", "Misted"],
     ["repot", "Repotted"],
-    ["mist", "Done"],
+    ["rotate", "Done"],
   ])("%s -> %s", (kind, label) => expect(doneLabel(kind)).toBe(label));
 });
 

@@ -1,33 +1,62 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type PlantResponse, TaskCreateSchema, TaskPatchSchema } from "../../shared/api";
-import type { Task, TaskId } from "../../shared/model";
+import type { Task, TaskId, Trigger } from "../../shared/model";
 import { Confirm } from "../components/Confirm";
 import { Header } from "../components/Header";
 import { api, errorText } from "../lib/api";
-import { KIND_SUGGESTIONS, kindLabel } from "../lib/kinds";
+import { isKnownKind, KIND_SUGGESTIONS, kindIcon, kindLabel } from "../lib/kinds";
 import { refreshAll, useResource } from "../lib/resource";
 import { navigate, plantHref } from "../lib/router";
 import { parseForm } from "../lib/validate";
 
-type Mode = "every_days" | "every_nth";
+type Mode = Trigger["type"];
+
+const startHint = (mode: Mode): string => {
+  if (mode === "every_days") return "Day one of the fixed schedule.";
+  if (mode === "every_nth") return "Counts completions from this day onwards.";
+  return "First due date until this task is done once.";
+};
 
 function Form({ data, task }: { data: PlantResponse; task?: Task }) {
   const others = data.tasks.map((v) => v.task).filter((t) => t.id !== task?.id);
   const t = task?.trigger;
-  const [kind, setKind] = useState(task?.kind ?? (data.tasks.length === 0 ? "water" : ""));
-  const [mode, setMode] = useState<Mode>(t?.type ?? "every_days");
-  const [days, setDays] = useState(t?.type === "every_days" ? String(t.days) : "7");
+  const initialKind = task?.kind ?? (data.tasks.length === 0 ? "water" : "");
+  const [kind, setKind] = useState(initialKind);
+  const [customKind, setCustomKind] = useState(() => initialKind !== "" && !isKnownKind(initialKind));
+  const customInput = useRef<HTMLInputElement>(null);
+  const focusCustom = useRef(false);
+  useEffect(() => {
+    if (customKind && focusCustom.current) {
+      focusCustom.current = false;
+      customInput.current?.focus();
+    }
+  }, [customKind]);
+  const [mode, setMode] = useState<Mode>(t?.type ?? "after_days");
+  const [days, setDays] = useState(t && t.type !== "every_nth" ? String(t.days) : "7");
   const [n, setN] = useState(t?.type === "every_nth" ? String(t.n) : "3");
   const [ofTaskId, setOfTaskId] = useState<string>(t?.type === "every_nth" ? t.ofTaskId : (others[0]?.id ?? ""));
+  const [startDate, setStartDate] = useState(task ? (task.startDate ?? "") : data.today);
   const [activeUntil, setActiveUntil] = useState(task?.activeUntil ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const plantId = data.plant.id;
+  const normalizedKind = kind.trim().toLowerCase();
+
+  const pickKnown = (k: string) => {
+    setKind(k);
+    setCustomKind(false);
+  };
+
+  const pickCustom = () => {
+    if (!customKind && isKnownKind(kind)) setKind("");
+    focusCustom.current = true;
+    setCustomKind(true);
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const trigger = mode === "every_days" ? { type: mode, days: Number(days) } : { type: mode, n: Number(n), ofTaskId };
-    const fields = { kind, trigger, activeUntil: activeUntil || null };
+    const trigger = mode === "every_nth" ? { type: mode, n: Number(n), ofTaskId } : { type: mode, days: Number(days) };
+    const fields = { kind, trigger, startDate: startDate || null, activeUntil: activeUntil || null };
     const parsed = task ? parseForm(TaskPatchSchema, fields) : parseForm(TaskCreateSchema, { plantId, ...fields });
     if (!parsed.ok) return setError(parsed.error);
     setBusy(true);
@@ -54,42 +83,60 @@ function Form({ data, task }: { data: PlantResponse; task?: Task }) {
 
   return (
     <form className="stack" onSubmit={save}>
-      <label>
-        What needs doing
-        <input
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-          list="kind-suggestions"
-          maxLength={100}
-          autoComplete="off"
-          placeholder="water, fertilize, mist"
-        />
-        <datalist id="kind-suggestions">
-          {KIND_SUGGESTIONS.map((k) => (
-            <option key={k} value={k} />
-          ))}
-        </datalist>
-      </label>
+      <fieldset className="choices">
+        <legend>What needs doing</legend>
+        <div className="kind-chips">
+          {KIND_SUGGESTIONS.map((k) => {
+            const active = !customKind && normalizedKind === k;
+            return (
+              <button key={k} type="button" className={`chip${active ? " active" : ""}`} aria-pressed={active} onClick={() => pickKnown(k)}>
+                <span aria-hidden="true">{kindIcon(k)}</span> {kindLabel(k)}
+              </button>
+            );
+          })}
+          <button type="button" className={`chip${customKind ? " active" : ""}`} aria-pressed={customKind} onClick={pickCustom}>
+            Other
+          </button>
+        </div>
+        {customKind && (
+          <label className="custom-kind">
+            Custom task
+            <input
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              maxLength={100}
+              autoComplete="off"
+              placeholder="e.g. rotate, prune, flush"
+              ref={customInput}
+            />
+          </label>
+        )}
+      </fieldset>
 
       <fieldset className="choices">
         <legend>Repeats</legend>
         <label className="choice">
+          <input type="radio" name="mode" checked={mode === "after_days"} onChange={() => setMode("after_days")} />
+          <span>
+            Days after last done
+            <small className="choice-hint">Restarts the clock whenever done or skipped.</small>
+          </span>
+        </label>
+        <label className="choice">
           <input type="radio" name="mode" checked={mode === "every_days"} onChange={() => setMode("every_days")} />
-          Every N days
+          <span>
+            Every N days (fixed schedule)
+            <small className="choice-hint">Follows a fixed rhythm from the start date.</small>
+          </span>
         </label>
         <label className="choice">
           <input type="radio" name="mode" checked={mode === "every_nth"} disabled={others.length === 0} onChange={() => setMode("every_nth")} />
-          Every Nth time another task is done
+          <span>Every Nth time another task is done</span>
         </label>
         {others.length === 0 && <small className="muted">Add a second task to tie this one to it, for example fertilizing with every 3rd watering.</small>}
       </fieldset>
 
-      {mode === "every_days" ? (
-        <label>
-          Days between
-          <input type="number" inputMode="numeric" min={1} value={days} onChange={(e) => setDays(e.target.value)} />
-        </label>
-      ) : (
+      {mode === "every_nth" ? (
         <div className="inline-fields">
           <label>
             Every Nth
@@ -106,8 +153,19 @@ function Form({ data, task }: { data: PlantResponse; task?: Task }) {
             </select>
           </label>
         </div>
+      ) : (
+        <label>
+          {mode === "after_days" ? "Days after last done" : "Every N days"}
+          <input type="number" inputMode="numeric" min={1} value={days} onChange={(e) => setDays(e.target.value)} />
+        </label>
       )}
-      {mode === "every_days" && <small className="muted">Winter stretches this by the household's season factor.</small>}
+      {mode !== "every_nth" && <small className="muted">Winter stretches this by the household's season factor.</small>}
+
+      <label>
+        Start date
+        <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        <small className="muted">{startHint(mode)}</small>
+      </label>
 
       <label>
         Stop after (optional)

@@ -47,16 +47,17 @@ push_subscriptions (endpoint, user, p256dh, auth, created_at, last_ok_at)
 
 The household organizes plants by room: kitchen, bathroom, hallway, bedroom, living room, office. Rooms are rows in `rooms`, not code and not free text on the plant, so a household adds or renames a room without a deploy and a typo cannot split "Kitchen" in two. `position` orders the rooms in the app, and `name` is unique. Every plant belongs to exactly one room, and a room is never deleted in v1, so no plant is left without one.
 
-### Tasks have a kind and a trigger
+### Tasks have a kind, a trigger and a start date
 
-`kind` is free text, so a household can add "mist" or "rotate" without a code change. `trigger` decides when the task is due and is one of two shapes:
+`kind` is free text (with quick chips for water, fertilize, mist, repot and treat pests), so a household can add "rotate" or "prune" without a code change. `trigger` decides when the task is due and is one of three shapes:
 
-| trigger      | fields                    | example                                                |
-| ------------ | ------------------------- | ------------------------------------------------------ |
-| `every_days` | `every_days`              | Water the monstera every 7 days. Repot every 730 days. |
-| `every_nth`  | `every_nth`, `of_task_id` | Fertilize with every 3rd watering of task `t1`.        |
+| trigger      | fields            | example                                                                         |
+| ------------ | ----------------- | ------------------------------------------------------------------------------- |
+| `after_days` | `days`            | Water the monstera 7 days after it was last watered or skipped.                 |
+| `every_days` | `days`            | Mist every 3 days on a fixed rhythm from `start_date`, regardless of late care. |
+| `every_nth`  | `n`, `of_task_id` | Fertilize with every 3rd watering of task `t1`.                                 |
 
-`active_until` ends a task series, for example a pest treatment repeated every 7 days until the infestation is gone.
+`start_date` defaults to today when a task is created. For `every_days` it is day one of the fixed schedule; for `after_days` it is the first due date until the task has been done once; for `every_nth` only parent completions on or after `start_date` count. `active_until` ends a task series, for example a pest treatment repeated every 7 days until the infestation is gone.
 
 ### Events belong to a plant, tasks are optional
 
@@ -86,9 +87,11 @@ seasonFactor(task, settings, date):
 
 nextDue(task, events, settings, today):
   if task.active_until < today: not due
-  every_days: base = lastDoneOrSkip(task) + round(task.every_days * seasonFactor(...))
-              (a task never done is due today)
-  every_nth:  due today once doneCount(of_task since lastDone(task)) >= task.every_nth
+  after_days: base = lastDoneOrSkip(task) + round(task.days * seasonFactor(...))
+              (a task never done is due on start_date, or today if null)
+  every_days: fixed slots starting at start_date, stepping by round(task.days * seasonFactor(slot))
+              on-time/late done/skip moves to the next slot after it; early care advances one slot
+  every_nth:  due once doneCount(of_task since lastDoneOrSkip(task), on/after start_date) >= task.n
   return max(base, latestSnoozeUntil(task))
 ```
 
@@ -123,17 +126,22 @@ The MCP server returns photos as MCP image content, so an AI client can look at 
 
 The MCP server lives at `/mcp`, protected by `@cloudflare/workers-oauth-provider`. The OAuth login is the same Google or GitHub login and allowlist as the app. Tools act as the logged-in member, so `by_user` is filled in the same way.
 
-Planned tools:
+Tools:
 
-| tool             | does                                            |
-| ---------------- | ----------------------------------------------- |
-| `list_plants`    | Plants with their tasks and next due dates.     |
-| `list_due`       | Tasks due within a window, overdue first.       |
-| `plant_timeline` | A plant's events, newest first, with photo ids. |
-| `get_photo`      | One photo as image content.                     |
-| `log_event`      | Record done, skip, snooze or a note.            |
-| `upsert_plant`   | Create or edit a plant.                         |
-| `upsert_task`    | Create or edit a task and its trigger.          |
+| tool                | does                                                                |
+| ------------------- | ------------------------------------------------------------------- |
+| `whoami`            | Logged-in member and all household members.                         |
+| `list_plants`       | Rooms, active plants, tasks with next due dates, and recent notes.  |
+| `list_due`          | Tasks due within a window, overdue first.                           |
+| `plant_timeline`    | One plant's tasks and event timeline, newest first.                 |
+| `log_event`         | Record done, skip, snooze or a note as the logged-in member.        |
+| `delete_event`      | Delete a timeline event; due dates recalculate without it.          |
+| `upsert_room`       | Create, rename or reorder a room.                                   |
+| `upsert_plant`      | Create, edit, archive or restore a plant; returns its app URL.      |
+| `upsert_task`       | Create, edit, archive or restore a task and its trigger/start date. |
+| `get_plant_icon`    | Return a plant's generated sticker icon as MCP image content.       |
+| `redraw_plant_icon` | Regenerate a plant's sticker icon via Workers AI.                   |
+| `get_photo`         | One timeline photo as image content (step 6).                       |
 
 ## Stack
 

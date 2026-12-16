@@ -15,6 +15,7 @@ type KindInfo = {
 const KNOWN = new Map<string, KindInfo>([
   ["water", { icon: "💧", label: "Water", noun: "watering", verb: "water", done: "Watered" }],
   ["fertilize", { icon: "🌱", label: "Fertilize", noun: "fertilizing", verb: "feed", done: "Fertilized" }],
+  ["mist", { icon: "💦", label: "Mist", noun: "misting", verb: "mist", done: "Misted" }],
   ["repot", { icon: "🪴", label: "Repot", noun: "repotting", verb: "repot", done: "Repotted" }],
   ["treat-pests", { icon: "🐛", label: "Treat pests", noun: "pest treatment", verb: "treat pests", done: "Treated" }],
 ]);
@@ -53,8 +54,9 @@ const ordinal = (n: number): string => {
   return `${n}${suffix}`;
 };
 
-/** How a task repeats, in words: "Every 7 days", "Every 3rd watering". `ofKind` is the kind of the task an every_nth task counts. */
+/** How a task repeats, in words: "7 days after last done", "Every 7 days", "Every 3rd watering". `ofKind` is the kind of the task an every_nth task counts. */
 export function triggerText(trigger: Trigger, ofKind: string): string {
+  if (trigger.type === "after_days") return trigger.days === 1 ? "1 day after last done" : `${trigger.days} days after last done`;
   if (trigger.type === "every_days") return trigger.days === 1 ? "Every day" : `Every ${trigger.days} days`;
   const noun = kindNoun(ofKind);
   return trigger.n === 1 ? `Every ${noun}` : `Every ${ordinal(trigger.n)} ${noun}`;

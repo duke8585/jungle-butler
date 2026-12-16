@@ -317,6 +317,43 @@ input[type="checkbox"] {
   font-size: 1rem;
 }
 
+.choice-hint {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.custom-kind {
+  margin-top: 0.5rem;
+}
+
 .inline-fields {
   display: flex;
   align-items: end;

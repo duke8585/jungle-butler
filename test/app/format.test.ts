@@ -22,21 +22,25 @@ describe("dueLabel", () => {
 describe("kinds", () => {
   it("dresses known kinds and gives unknown ones the default", () => {
     expect(kindIcon("water")).toBe("💧");
+    expect(kindIcon("mist")).toBe("💦");
     expect(kindIcon("Treat-Pests")).toBe("🐛");
-    expect(kindIcon("mist")).toBe("•");
+    expect(kindIcon("rotate")).toBe("•");
     expect(kindIcon("constructor")).toBe("•");
   });
 
   it("names the counted kind in after-labels", () => {
     expect(afterLabel("water", 2)).toBe("after 2 waterings");
     expect(afterLabel("water", 1)).toBe("with next watering");
-    expect(afterLabel("mist", 3)).toBe("after 3 mists");
+    expect(afterLabel("mist", 3)).toBe("after 3 mistings");
+    expect(afterLabel("rotate", 3)).toBe("after 3 rotates");
     expect(afterLabel("repot", 1)).toBe("with next repotting");
   });
 });
 
 describe("triggerText", () => {
   it("says how a task repeats", () => {
+    expect(triggerText({ type: "after_days", days: 7 }, "")).toBe("7 days after last done");
+    expect(triggerText({ type: "after_days", days: 1 }, "")).toBe("1 day after last done");
     expect(triggerText({ type: "every_days", days: 7 }, "")).toBe("Every 7 days");
     expect(triggerText({ type: "every_days", days: 1 }, "")).toBe("Every day");
     expect(triggerText({ type: "every_nth", n: 3, ofTaskId: "w" as never }, "water")).toBe("Every 3rd watering");
