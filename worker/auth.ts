@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { type User, UserSchema } from "../shared/user";
 import {
+  type AuthProvider,
   b64url,
   constantTimeEqual,
   fromB64url,
@@ -28,7 +29,6 @@ import {
   STATE_MAX_AGE_S,
   signSession,
   signState,
-  verifySession,
   verifyState,
 } from "./session";
 
@@ -85,6 +85,13 @@ function parseLogins(raw: unknown): Logins {
 }
 
 export const users = (env: AuthEnv): User[] => Object.keys(parseLogins(env.LOGINS));
+
+/** Which SSO providers are configured for `user` in LOGINS (provider names only, never emails or ids). */
+export function linkedProviders(env: AuthEnv, user: User): ("google" | "github")[] {
+  const entry = parseLogins(env.LOGINS)[user];
+  if (!entry) return [];
+  return (["google", "github"] as const).filter((p) => entry[p] !== undefined);
+}
 
 export function allowlist(raw: unknown, provider: ProviderId): ReadonlyMap<string, User> {
   const entries = Object.entries(parseLogins(raw)).flatMap(([user, ids]) =>
@@ -319,7 +326,11 @@ export async function authRoutes(req: Request, env: AuthEnv, nowMs: number = Dat
     const user = form?.get("user");
     const next = form?.get("next");
     if (typeof user !== "string" || !users(env).includes(user)) return errorPage(400, "Pick one of the users.", "/");
-    return redirect(safeNext(typeof next === "string" ? next : "/"), [cookie(SESSION_COOKIE, await signSession(secret, user, nowMs), SESSION_MAX_AGE_S)], 303);
+    return redirect(
+      safeNext(typeof next === "string" ? next : "/"),
+      [cookie(SESSION_COOKIE, await signSession(secret, user, nowMs, "dev"), SESSION_MAX_AGE_S)],
+      303,
+    );
   }
 
   const m = path.match(/^\/auth\/(google|github)\/(start|callback)$/);
@@ -363,14 +374,19 @@ export async function authRoutes(req: Request, env: AuthEnv, nowMs: number = Dat
   }
   headers.set("location", next);
   headers.set("cache-control", "no-store");
-  headers.append("set-cookie", cookie(SESSION_COOKIE, await signSession(secret, user, nowMs), SESSION_MAX_AGE_S));
+  headers.append("set-cookie", cookie(SESSION_COOKIE, await signSession(secret, user, nowMs, m[1] as AuthProvider), SESSION_MAX_AGE_S));
   return new Response(null, { status: 302, headers });
+}
+
+/** The session's user and SSO provider while the user is still in LOGINS, so removing someone ends their sessions. */
+export async function sessionInfo(req: Request, env: AuthEnv, nowMs: number = Date.now()): Promise<{ user: User; provider: AuthProvider | null } | null> {
+  const session = await readSession(readCookie(req, SESSION_COOKIE), env.SESSION_SECRET, nowMs);
+  return session && users(env).includes(session.user) ? { user: session.user, provider: session.provider } : null;
 }
 
 /** The session's user while they are still in LOGINS, so removing someone ends their sessions. */
 export async function sessionUser(req: Request, env: AuthEnv, nowMs: number = Date.now()): Promise<User | null> {
-  const user = await verifySession(readCookie(req, SESSION_COOKIE), env.SESSION_SECRET, nowMs);
-  return user && users(env).includes(user) ? user : null;
+  return (await sessionInfo(req, env, nowMs))?.user ?? null;
 }
 
 /**
@@ -382,7 +398,10 @@ export async function renewSession(req: Request, env: AuthEnv, res: Response, no
   const session = await readSession(readCookie(req, SESSION_COOKIE), env.SESSION_SECRET, nowMs);
   if (!session || session.leftS > SESSION_MAX_AGE_S - SESSION_RENEW_AFTER_S || !users(env).includes(session.user) || res.status === 401) return res;
   const renewed = new Response(res.body, res);
-  renewed.headers.append("set-cookie", cookie(SESSION_COOKIE, await signSession(env.SESSION_SECRET!, session.user, nowMs), SESSION_MAX_AGE_S));
+  renewed.headers.append(
+    "set-cookie",
+    cookie(SESSION_COOKIE, await signSession(env.SESSION_SECRET!, session.user, nowMs, session.provider ?? undefined), SESSION_MAX_AGE_S),
+  );
   return renewed;
 }
 

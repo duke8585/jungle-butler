@@ -163,6 +163,8 @@ export const getRoom = (db: D1Database, id: RoomId) => row(db, RoomRow, `SELECT 
 
 export const listPlants = (db: D1Database) =>
   rows(db, PlantRow, `SELECT ${PLANT} FROM plants WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, created_at`);
+export const listArchivedPlants = (db: D1Database) =>
+  rows(db, PlantRow, `SELECT ${PLANT} FROM plants WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, name COLLATE NOCASE`);
 export const getPlant = (db: D1Database, id: PlantId) => row(db, PlantRow, `SELECT ${PLANT} FROM plants WHERE id = ?1`, id);
 
 export const getTask = (db: D1Database, id: TaskId) => row(db, TaskRow, `SELECT ${TASK} FROM tasks WHERE id = ?1`, id);

@@ -83,13 +83,16 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
   server.registerTool(
     "list_plants",
     {
-      description: "List all rooms (including empty rooms), their active plants, care tasks with computed next due dates, and recent household notes.",
-      inputSchema: z.object({}),
+      description:
+        "List all rooms (including empty rooms), their active plants, care tasks with computed next due dates, and recent household notes. Set includeArchived=true to also include archived plants.",
+      inputSchema: z.object({
+        includeArchived: z.boolean().optional().describe("When true, also returns archivedPlants so they can be inspected or restored."),
+      }),
       annotations: READ,
     },
-    () =>
+    ({ includeArchived }) =>
       runTool(async () => {
-        const home = await service.getHome(env.DB, now);
+        const [home, archived] = await Promise.all([service.getHome(env.DB, now), includeArchived ? service.getArchivedPlants(env.DB) : null]);
         return ok({
           today: home.today,
           rooms: home.rooms.map(({ room, plants }) => ({
@@ -97,6 +100,7 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
             plants: plants.map(({ plant, tasks }) => ({ plant, url: plantUrl(origin, plant.id), tasks })),
           })),
           recentNotes: home.recentNotes,
+          ...(archived ? { archivedPlants: archived.plants.map(({ plant, roomName }) => ({ plant, roomName, url: plantUrl(origin, plant.id) })) } : {}),
         });
       }),
   );

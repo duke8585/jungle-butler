@@ -1,17 +1,27 @@
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { EventCreateSchema, PlantCreateSchema, PlantPatchSchema, RoomCreateSchema, RoomPatchSchema, TaskCreateSchema, TaskPatchSchema } from "../shared/api";
+import {
+  EventCreateSchema,
+  type MeResponse,
+  PlantCreateSchema,
+  PlantPatchSchema,
+  RoomCreateSchema,
+  RoomPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+} from "../shared/api";
 import { EventIdSchema, PlantIdSchema, RoomIdSchema, TaskIdSchema } from "../shared/model";
 import type { User } from "../shared/user";
-import { type AuthEnv, authRoutes, PUBLIC_PATHS, renewSession, sessionUser, unauthenticated } from "./auth";
+import { type AuthEnv, authRoutes, linkedProviders, PUBLIC_PATHS, renewSession, sessionInfo, sessionUser, unauthenticated } from "./auth";
 import { backfillIcons } from "./icons";
 import * as repo from "./repo";
 import * as service from "./service";
+import type { AuthProvider } from "./session";
 
 /** AI is optional: without the binding (local dev, forks) plants simply keep their fallback avatar. */
 export type Bindings = { ASSETS: Fetcher; DB: D1Database; PHOTOS: R2Bucket; AI?: Ai } & AuthEnv;
-export type Env = { Bindings: Bindings; Variables: { user: User } };
+export type Env = { Bindings: Bindings; Variables: { user: User; provider: AuthProvider | null } };
 
 async function body<S extends z.ZodType>(c: Context<Env>, schema: S): Promise<z.infer<S>> {
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
@@ -25,9 +35,10 @@ export function createApp(now: () => Date = () => new Date()) {
 
   /** The acting user comes from the session cookie, never from the client. */
   app.use("*", async (c, next) => {
-    const user = await sessionUser(c.req.raw, c.env);
-    if (!user) return c.json({ error: "auth_required" }, 401, { "cache-control": "no-store" });
-    c.set("user", user);
+    const info = await sessionInfo(c.req.raw, c.env);
+    if (!info) return c.json({ error: "auth_required" }, 401, { "cache-control": "no-store" });
+    c.set("user", info.user);
+    c.set("provider", info.provider);
     await next();
   });
 
@@ -37,8 +48,12 @@ export function createApp(now: () => Date = () => new Date()) {
     return c.json({ error: "internal", message: err.message }, 500);
   });
 
-  app.get("/me", (c) => c.json({ user: c.get("user") }));
+  app.get("/me", (c) => {
+    const user = c.get("user");
+    return c.json({ user, provider: c.get("provider"), linkedProviders: linkedProviders(c.env, user) } satisfies MeResponse);
+  });
   app.get("/home", async (c) => c.json(await service.getHome(c.env.DB, now)));
+  app.get("/archived", async (c) => c.json(await service.getArchivedPlants(c.env.DB)));
   app.get("/plants/:id", async (c) => c.json(await service.getPlantDetail(c.env.DB, PlantIdSchema.parse(c.req.param("id")), now)));
 
   app.get("/plants/:id/icon", async (c) => {

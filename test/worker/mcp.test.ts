@@ -359,6 +359,10 @@ describe("MCP tools", () => {
     expect(edited.data.plant.name).toBe("Big Monstera");
     expect(edited.data.plant.archivedAt).toBeTruthy();
     expect((await callTool(token, "list_plants")).data.rooms[0].plants).toEqual([]);
+    const withArchived = await callTool(token, "list_plants", { includeArchived: true });
+    expect(withArchived.data.archivedPlants).toEqual([
+      { plant: expect.objectContaining({ id: plantId, name: "Big Monstera" }), roomName: "Sunny Kitchen", url: `${TEST_ORIGIN}/plants/${plantId}` },
+    ]);
   });
 
   it("returns clean MCP tool errors for invalid inputs and missing resources", async () => {

@@ -2,7 +2,7 @@
  * Shared household operations called by both the HTTP API (worker/app.ts) and the MCP server
  * (worker/mcp.ts). Keeps validation, timezone clock, cross-row checks and icon side effects in one place.
  */
-import type { EventCreate, HomeResponse, PlantResponse } from "../shared/api";
+import type { ArchivedResponse, EventCreate, HomeResponse, PlantResponse } from "../shared/api";
 import { type DueTask, dueWithin, nextDue } from "../shared/care";
 import { localDateOf } from "../shared/date";
 import type { CareEvent, EventId, Instant, LocalDate, Plant, PlantId, Room, RoomId, SeasonOverride, Settings, Task, TaskId, Trigger } from "../shared/model";
@@ -79,6 +79,12 @@ export async function getHome(db: D1Database, now: () => Date): Promise<HomeResp
       return plant ? [{ event, plant }] : [];
     }),
   };
+}
+
+export async function getArchivedPlants(db: D1Database): Promise<ArchivedResponse> {
+  const [rooms, plants] = await Promise.all([repo.listRooms(db), repo.listArchivedPlants(db)]);
+  const roomName = new Map(rooms.map((r) => [r.id, r.name]));
+  return { plants: plants.map((plant) => ({ plant, roomName: roomName.get(plant.roomId) ?? null })) };
 }
 
 export type DueItem = { room: Room; plant: Plant; task: Task; due: DueTask["due"] };

@@ -273,7 +273,9 @@ describe("rooms, plants and tasks", () => {
     expect((await api("PATCH", `/plants/${plant.id}`, { archivedAt: "2020-01-01T00:00:00.000Z" })).status).toBe(400);
     expect((await api("PATCH", `/plants/${plant.id}`, { archived: true })).json.plant.archivedAt).toBe(DEC_16);
     expect((await home()).rooms.flatMap((r: Json) => r.plants)).toEqual([]);
+    expect((await api("GET", "/archived")).json.plants).toEqual([{ plant: expect.objectContaining({ id: plant.id, name: "Monstera" }), roomName: "Bathroom" }]);
     expect((await api("PATCH", `/plants/${plant.id}`, { archived: false })).json.plant.archivedAt).toBeNull();
+    expect((await api("GET", "/archived")).json.plants).toEqual([]);
     expect((await home()).rooms.flatMap((r: Json) => r.plants)).toHaveLength(1);
   });
 
