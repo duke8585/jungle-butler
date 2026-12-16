@@ -23,7 +23,8 @@ export const mcpApi = {
     const user = (ctx.props as { user?: unknown } | undefined)?.user;
     const members = users(env);
     if (typeof user !== "string" || !members.includes(user)) return new Response("Forbidden", { status: 403 });
-    const handler = createMcpHandler(() => createJungleServer({ user, members }));
+    const origin = new URL(env.MCP_RESOURCE).origin;
+    const handler = createMcpHandler(() => createJungleServer({ user, members, env, waitUntil: (p) => ctx.waitUntil(p), origin }));
     return handler(req, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

@@ -1,16 +1,29 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "../../shared/user";
 import worker, { mcpApi } from "../../worker/index";
 import { b64url } from "../../worker/session";
-import { type AuthedInit, authedRequest, oauthBindings, TEST_LOGINS, TEST_ORIGIN, TEST_SECRET } from "./fakes";
+import { type AuthedInit, authedRequest, fakeD1, fakeR2, oauthBindings, type StoredObject, TEST_LOGINS, TEST_ORIGIN, TEST_SECRET } from "./fakes";
 
 let env: Record<string, unknown>;
+let sqlite: DatabaseSync;
+let objects: Map<string, StoredObject>;
+let background: Promise<unknown>[];
 
 beforeEach(() => {
-  env = { ...oauthBindings(), ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
+  const db = fakeD1(resolve(import.meta.dirname, "../../migrations"));
+  sqlite = db.sqlite;
+  sqlite.exec("UPDATE settings SET timezone = 'Europe/Berlin'");
+  const r2 = fakeR2();
+  objects = r2.objects;
+  background = [];
+  env = { ...oauthBindings(), DB: db.d1, PHOTOS: r2.r2, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
 });
 
-const ctx = (): ExecutionContext => ({ waitUntil: () => {}, passThroughOnException: () => {}, props: {} }) as unknown as ExecutionContext;
+const ctx = (): ExecutionContext =>
+  ({ waitUntil: (p: Promise<unknown>) => background.push(p), passThroughOnException: () => {}, props: {} }) as unknown as ExecutionContext;
+const drain = () => Promise.all(background.splice(0));
 const call = async (path: string, init: AuthedInit = {}): Promise<Response> =>
   (await worker.fetch((await authedRequest(`${TEST_ORIGIN}${path}`, init)) as never, env as never, ctx())) as Response;
 
@@ -91,7 +104,11 @@ async function connect(as: User): Promise<string> {
   return ((await token.json()) as { access_token: string }).access_token;
 }
 
-type RpcResult = { result?: { instructions?: string; tools?: { name: string }[]; structuredContent?: unknown }; error?: { code: number; message: string } };
+type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+type RpcResult = {
+  result?: { instructions?: string; tools?: { name: string }[]; content?: ToolContent[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+  error?: { code: number; message: string };
+};
 
 const rpcRequest = (token: string, method: string, params: unknown = {}): Promise<Response> =>
   call("/mcp", {
@@ -204,13 +221,38 @@ describe("/authorize", () => {
   });
 });
 
+// biome-ignore lint/suspicious/noExplicitAny: tool payloads are asserted directly
+type Json = any;
+
 describe("MCP tools", () => {
-  it("lists whoami as the only tool and names the token's user in the instructions", async () => {
+  const callTool = async (
+    token: string,
+    name: string,
+    args: Record<string, unknown> = {},
+  ): Promise<{ isError?: boolean; data: Json; content: ToolContent[] }> => {
+    const { result, error } = await rpc(token, "tools/call", { name, arguments: args });
+    expect(error).toBeUndefined();
+    return { isError: result?.isError, data: result?.structuredContent, content: result?.content ?? [] };
+  };
+
+  it("lists all household tools and names the token's user in the instructions", async () => {
     const token = await connect("sam");
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     expect(init.result?.instructions).toContain("You act as sam");
     const { result } = await rpc(token, "tools/list");
-    expect(result?.tools?.map((t) => t.name)).toEqual(["whoami"]);
+    expect(result?.tools?.map((t) => t.name)).toEqual([
+      "whoami",
+      "list_plants",
+      "list_due",
+      "plant_timeline",
+      "log_event",
+      "delete_event",
+      "upsert_room",
+      "upsert_plant",
+      "upsert_task",
+      "get_plant_icon",
+      "redraw_plant_icon",
+    ]);
   });
 
   it("whoami returns the user from the grant and the household's members", async () => {
@@ -231,5 +273,117 @@ describe("MCP tools", () => {
     const req = new Request(`${TEST_ORIGIN}/mcp`, { method: "POST", body: "{}" });
     const res = await mcpApi.fetch(req as never, env as never, { ...ctx(), props: { user: "eve" } } as never);
     expect(res.status).toBe(403);
+  });
+
+  it("manages rooms, plants, tasks, due lists and timeline events as the grant user", async () => {
+    const token = await connect("sam");
+
+    // Create and update a room
+    const r1 = await callTool(token, "upsert_room", { name: "Kitchen" });
+    expect(r1.isError).toBeFalsy();
+    const roomId = r1.data.room.id as string;
+    const dup = await callTool(token, "upsert_room", { name: "Kitchen" });
+    expect(dup.isError).toBe(true);
+    const r1Renamed = await callTool(token, "upsert_room", { id: roomId, name: "Sunny Kitchen", position: 2 });
+    expect(r1Renamed.data.room).toMatchObject({ id: roomId, name: "Sunny Kitchen", position: 2 });
+
+    // Create a plant (triggers background icon generation) and verify URL
+    const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const run = vi.fn(async () => ({ image: btoa(String.fromCharCode(...JPEG)) }));
+    env.AI = { run };
+    const created = await callTool(token, "upsert_plant", { roomId, name: "Monstera", species: "Monstera deliciosa", notes: "Porous clay pot" });
+    expect(created.isError).toBeFalsy();
+    const plantId = created.data.plant.id as string;
+    expect(created.data.url).toBe(`${TEST_ORIGIN}/plants/${plantId}`);
+    await drain();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // Fetch and redraw the plant icon over MCP
+    const fetchedIcon = await callTool(token, "get_plant_icon", { plantId });
+    expect(fetchedIcon.isError).toBeFalsy();
+    expect(fetchedIcon.content[0]).toEqual({ type: "image", data: btoa(String.fromCharCode(...JPEG)), mimeType: "image/jpeg" });
+
+    const JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7]);
+    run.mockResolvedValueOnce({ image: btoa(String.fromCharCode(...JPEG_2)) });
+    const redrawn = await callTool(token, "redraw_plant_icon", { plantId });
+    expect(redrawn.isError).toBeFalsy();
+    expect(objects.get(redrawn.data.plant.iconKey)?.bytes).toEqual(JPEG_2);
+
+    // Create three tasks: after_days, every_days (fixed), and every_nth
+    const water = await callTool(token, "upsert_task", { plantId, kind: "water", trigger: { type: "after_days", days: 7 } });
+    expect(water.isError).toBeFalsy();
+    const waterId = water.data.task.id as string;
+    expect(water.data.task.startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const mist = await callTool(token, "upsert_task", { plantId, kind: "mist", trigger: { type: "every_days", days: 3 }, startDate: "2099-01-10" });
+    expect(mist.isError).toBeFalsy();
+
+    const feed = await callTool(token, "upsert_task", { plantId, kind: "fertilize", trigger: { type: "every_nth", n: 3, ofTaskId: waterId } });
+    expect(feed.isError).toBeFalsy();
+
+    // list_plants and list_due agree
+    const listed = await callTool(token, "list_plants");
+    expect(listed.data.rooms).toHaveLength(1);
+    expect(listed.data.rooms[0].plants[0].url).toBe(`${TEST_ORIGIN}/plants/${plantId}`);
+    expect(listed.data.rooms[0].plants[0].tasks).toHaveLength(3);
+
+    const dueNow = await callTool(token, "list_due", { days: 0 });
+    expect(dueNow.data.items.map((i: { task: { id: string } }) => i.task.id)).toEqual([waterId]);
+    expect(dueNow.data.items[0]).toMatchObject({ roomName: "Sunny Kitchen", plantName: "Monstera", plantUrl: `${TEST_ORIGIN}/plants/${plantId}` });
+
+    // Log done and note: attributed to grant user "sam"
+    const doneRes = await callTool(token, "log_event", { plantId, taskId: waterId, kind: "done", note: "indicator low" });
+    expect(doneRes.isError).toBeFalsy();
+    expect(doneRes.data.event).toMatchObject({ kind: "done", by: "sam", taskId: waterId, note: "indicator low" });
+
+    const noteRes = await callTool(token, "log_event", { plantId, kind: "note", note: "new leaf unfurling" });
+    expect(noteRes.isError).toBeFalsy();
+
+    // Water is no longer due today
+    expect((await callTool(token, "list_due")).data.items).toEqual([]);
+
+    // Timeline shows newest first
+    const tl = await callTool(token, "plant_timeline", { plantId, limit: 10 });
+    expect(tl.data.timeline.map((e: { kind: string; by: string }) => [e.kind, e.by])).toEqual([
+      ["note", "sam"],
+      ["done", "sam"],
+    ]);
+
+    // Delete the done event and verify water is due today again
+    const del = await callTool(token, "delete_event", { eventId: doneRes.data.event.id });
+    expect(del.isError).toBeFalsy();
+    expect((await callTool(token, "list_due")).data.items.map((i: { task: { id: string } }) => i.task.id)).toEqual([waterId]);
+
+    // Edit and archive plant
+    const edited = await callTool(token, "upsert_plant", { id: plantId, name: "Big Monstera", archived: true });
+    expect(edited.data.plant.name).toBe("Big Monstera");
+    expect(edited.data.plant.archivedAt).toBeTruthy();
+    expect((await callTool(token, "list_plants")).data.rooms[0].plants).toEqual([]);
+  });
+
+  it("returns clean MCP tool errors for invalid inputs and missing resources", async () => {
+    const token = await connect("alex");
+    expect((await callTool(token, "plant_timeline", { plantId: "nope" })).isError).toBe(true);
+    expect((await callTool(token, "delete_event", { eventId: "nope" })).isError).toBe(true);
+    expect((await callTool(token, "get_plant_icon", { plantId: "nope" })).isError).toBe(true);
+    expect((await callTool(token, "upsert_plant", { roomId: "nope", name: "X" })).isError).toBe(true);
+
+    // Snooze in the past fails cleanly
+    const r = await callTool(token, "upsert_room", { name: "Office" });
+    const p = await callTool(token, "upsert_plant", { roomId: r.data.room.id, name: "ZZ" });
+    const t = await callTool(token, "upsert_task", { plantId: p.data.plant.id, kind: "water", trigger: { type: "after_days", days: 14 } });
+    const badSnooze = await callTool(token, "log_event", {
+      plantId: p.data.plant.id,
+      taskId: t.data.task.id,
+      kind: "snooze",
+      snoozeUntil: "2020-01-01",
+    });
+    expect(badSnooze.isError).toBe(true);
+    expect(badSnooze.content[0]?.type === "text" && badSnooze.content[0].text).toContain("snooze_in_past");
+
+    // Redraw without AI binding fails cleanly
+    const noAi = await callTool(token, "redraw_plant_icon", { plantId: p.data.plant.id });
+    expect(noAi.isError).toBe(true);
+    expect(noAi.content[0]?.type === "text" && noAi.content[0].text).toContain("icon_unavailable");
   });
 });

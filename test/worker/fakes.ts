@@ -86,7 +86,7 @@ export function fakeR2(): { r2: R2Bucket; objects: Map<string, StoredObject> } {
     },
     get: async (key: string) => {
       const o = objects.get(key);
-      return o ? { body: o.bytes, httpMetadata: { contentType: o.contentType } } : null;
+      return o ? { body: o.bytes, arrayBuffer: async () => o.bytes.slice().buffer, httpMetadata: { contentType: o.contentType } } : null;
     },
     delete: async (key: string) => {
       objects.delete(key);
