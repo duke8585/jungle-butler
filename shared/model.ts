@@ -1,0 +1,83 @@
+/**
+ * The household's data as the app and the Worker see it. D1 rows are parsed into these once, at the
+ * boundary (worker/repo.ts); everything else trusts the types.
+ */
+import { z } from "zod";
+import type { UserSchema } from "./user";
+
+export const RoomIdSchema = z.string().min(1).brand<"RoomId">();
+export const PlantIdSchema = z.string().min(1).brand<"PlantId">();
+export const TaskIdSchema = z.string().min(1).brand<"TaskId">();
+export const EventIdSchema = z.string().min(1).brand<"EventId">();
+export type RoomId = z.infer<typeof RoomIdSchema>;
+export type PlantId = z.infer<typeof PlantIdSchema>;
+export type TaskId = z.infer<typeof TaskIdSchema>;
+export type EventId = z.infer<typeof EventIdSchema>;
+
+/** A UTC instant, always `toISOString()` shaped so that string order is time order. */
+export const InstantSchema = z.iso
+  .datetime()
+  .transform((s) => new Date(s).toISOString())
+  .brand<"Instant">();
+export type Instant = z.infer<typeof InstantSchema>;
+
+/** A calendar day in the household's timezone, `YYYY-MM-DD`. String order is date order. */
+export const LocalDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), "Not a calendar date")
+  .brand<"LocalDate">();
+export type LocalDate = z.infer<typeof LocalDateSchema>;
+
+export const SEASONS = ["summer", "winter"] as const;
+export type Season = (typeof SEASONS)[number];
+
+export const TriggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("every_days"), days: z.number().int().positive() }),
+  z.object({ type: z.literal("every_nth"), n: z.number().int().positive(), ofTaskId: TaskIdSchema }),
+]);
+export type Trigger = z.infer<typeof TriggerSchema>;
+
+export const SeasonOverrideSchema = z.strictObject({ summer: z.number().positive().optional(), winter: z.number().positive().optional() });
+export type SeasonOverride = z.infer<typeof SeasonOverrideSchema>;
+
+export type Room = { id: RoomId; name: string; position: number; createdAt: Instant };
+
+export type Plant = {
+  id: PlantId;
+  roomId: RoomId;
+  name: string;
+  species: string | null;
+  notes: string | null;
+  createdAt: Instant;
+  archivedAt: Instant | null;
+};
+
+export type Task = {
+  id: TaskId;
+  plantId: PlantId;
+  kind: string;
+  trigger: Trigger;
+  activeUntil: LocalDate | null;
+  seasonOverride: SeasonOverride | null;
+  createdAt: Instant;
+  archivedAt: Instant | null;
+};
+
+export const EVENT_KINDS = ["done", "skip", "snooze", "note"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** A note may belong to the plant alone; every other kind names its task. */
+export type CareEvent = {
+  id: EventId;
+  plantId: PlantId;
+  by: z.infer<typeof UserSchema>;
+  at: Instant;
+  note: string | null;
+} & ({ kind: "done" | "skip"; taskId: TaskId } | { kind: "snooze"; taskId: TaskId; until: LocalDate } | { kind: "note"; taskId: TaskId | null });
+
+export type Settings = {
+  timezone: string;
+  winterMonths: readonly number[];
+  factors: Record<Season, number>;
+};
