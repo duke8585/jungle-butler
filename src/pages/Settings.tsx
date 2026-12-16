@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { type HomeResponse, RoomCreateSchema, RoomPatchSchema } from "../../shared/api";
+import { type ArchivedResponse, type HomeResponse, type MeResponse, RoomCreateSchema, RoomPatchSchema } from "../../shared/api";
 import type { Room } from "../../shared/model";
 import { Header } from "../components/Header";
 import { PlantAvatar } from "../components/PlantAvatar";
@@ -7,8 +7,15 @@ import { api, errorText } from "../lib/api";
 import { refreshAll, useResource } from "../lib/resource";
 import { moveRoom } from "../lib/rooms";
 import { Link, plantHref } from "../lib/router";
+import { THEMES, useTheme } from "../lib/theme";
 import { showToast } from "../lib/toast";
 import { parseForm } from "../lib/validate";
+
+const SSO_LABEL: Record<NonNullable<MeResponse["provider"]>, string> = {
+  google: "Google",
+  github: "GitHub",
+  dev: "Dev login",
+};
 
 async function guarded(work: () => Promise<unknown>): Promise<boolean> {
   try {
@@ -121,8 +128,18 @@ function AddRoom() {
 }
 
 function Content({ home }: { home: HomeResponse }) {
-  const me = useResource<{ user: string }>("/me").data;
+  const me = useResource<MeResponse>("/me").data;
+  const archived = useResource<ArchivedResponse>("/archived").data?.plants ?? [];
+  const [showArchived, setShowArchived] = useState(false);
+  const [theme, setTheme] = useTheme();
   const rooms = home.rooms.map((r) => r.room);
+
+  const restore = async (id: string, name: string) => {
+    if (await guarded(() => api(`/plants/${encodeURIComponent(id)}`, { method: "PATCH", json: { archived: false } }))) {
+      showToast(`Restored ${name}`);
+    }
+  };
+
   return (
     <>
       <div className="section-head">
@@ -161,13 +178,68 @@ function Content({ home }: { home: HomeResponse }) {
           </div>
         ))}
 
+      <div className="archived-toggle">
+        <button type="button" className="ghost" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+          {showArchived ? `Hide archived (${archived.length})` : `Show archived (${archived.length})`}
+        </button>
+      </div>
+      {showArchived &&
+        (archived.length === 0 ? (
+          <p className="muted small">No archived plants.</p>
+        ) : (
+          <ul className="rows">
+            {archived.map(({ plant, roomName }) => (
+              <li key={plant.id} className="archived-row">
+                <Link href={plantHref(plant.id)} className="plain-link">
+                  <PlantAvatar plant={plant} kind={null} size="sm" />
+                  <span className="archived-meta">
+                    <span>{plant.name}</span>
+                    {roomName && <span className="muted small">{roomName}</span>}
+                  </span>
+                </Link>
+                <button type="button" className="ghost" onClick={() => void restore(plant.id, plant.name)}>
+                  Restore
+                </button>
+              </li>
+            ))}
+          </ul>
+        ))}
+
+      <div className="section-head">
+        <h2>Color scheme</h2>
+      </div>
+      <div className="theme-grid">
+        {THEMES.map((t) => {
+          const active = theme === t.id;
+          return (
+            <button key={t.id} type="button" className={`theme-swatch${active ? " active" : ""}`} aria-pressed={active} onClick={() => setTheme(t.id)}>
+              <span className="swatch-dots" aria-hidden="true">
+                <span className="swatch-dot" style={{ background: t.lightBg }} />
+                <span className="swatch-dot" style={{ background: t.accent }} />
+              </span>
+              <span className="theme-name">{t.name}</span>
+              <span className="theme-hint">{t.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="section-head">
         <h2>Account</h2>
       </div>
       <div className="card stack">
-        <span>
-          Logged in as <strong>{me?.user ?? "…"}</strong>
-        </span>
+        <div>
+          <div>
+            Logged in as <strong>{me?.user ?? "…"}</strong>
+            {me?.provider && (
+              <>
+                {" "}
+                via <strong>{SSO_LABEL[me.provider]}</strong>
+              </>
+            )}
+          </div>
+          {me && me.linkedProviders.length > 0 && <div className="muted small">Linked SSO: {me.linkedProviders.map((p) => SSO_LABEL[p]).join(", ")}</div>}
+        </div>
         <form method="post" action="/logout">
           <button type="submit">Log out</button>
         </form>

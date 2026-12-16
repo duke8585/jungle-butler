@@ -24,7 +24,21 @@ function stateText(view: TaskView, tasks: TaskView[], today: LocalDate): string 
   return `${rule} · ${due.overdueDays > 0 ? dueLabel(due.on, today) : due.on === today ? "due today" : `due ${dueLabel(due.on, today)}`}`;
 }
 
-function TaskRow({ view, tasks, today, plant, onMore }: { view: TaskView; tasks: TaskView[]; today: LocalDate; plant: PlantModel; onMore: () => void }) {
+function TaskRow({
+  view,
+  tasks,
+  today,
+  plant,
+  onMore,
+  onRemove,
+}: {
+  view: TaskView;
+  tasks: TaskView[];
+  today: LocalDate;
+  plant: PlantModel;
+  onMore: () => void;
+  onRemove: () => Promise<void>;
+}) {
   const { task, due } = view;
   return (
     <li className={`task-row ${due.state === "due" && due.overdueDays > 0 ? "late" : ""}`}>
@@ -46,6 +60,13 @@ function TaskRow({ view, tasks, today, plant, onMore }: { view: TaskView; tasks:
       <button type="button" className="more" aria-label={`More for ${kindLabel(task.kind)}: skip, snooze, note, edit`} onClick={onMore}>
         ⋯
       </button>
+      <Confirm
+        compact
+        label={`Remove ${kindLabel(task.kind)} task`}
+        prompt="Remove this task? Its history stays on the timeline."
+        confirmLabel="Remove"
+        onConfirm={onRemove}
+      />
     </li>
   );
 }
@@ -122,9 +143,17 @@ function Body({ data }: { data: PlantResponse }) {
       setDrawing(false);
     }
   };
-  const remove = async (id: string) => {
+  const removeEvent = async (id: string) => {
     try {
       await api(`/events/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await refreshAll();
+    } catch (e) {
+      showToast(errorText(e), { tone: "error" });
+    }
+  };
+  const removeTask = async (id: string) => {
+    try {
+      await api(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", json: { archived: true } });
       await refreshAll();
     } catch (e) {
       showToast(errorText(e), { tone: "error" });
@@ -170,6 +199,7 @@ function Body({ data }: { data: PlantResponse }) {
               today={today}
               plant={plant}
               onMore={() => setTarget({ plantId: plant.id, taskId: view.task.id, plantName: plant.name, kind: view.task.kind })}
+              onRemove={() => removeTask(view.task.id)}
             />
           ))}
         </ul>
@@ -199,10 +229,10 @@ function Body({ data }: { data: PlantResponse }) {
               </div>
               <Confirm
                 compact
-                label="More for this entry: delete"
-                prompt="Delete this entry? Due dates are recalculated without it."
-                confirmLabel="Delete entry"
-                onConfirm={() => remove(e.id)}
+                label="Delete this timeline entry"
+                prompt="Permanently delete this entry? Due dates are recalculated without it."
+                confirmLabel="Delete"
+                onConfirm={() => removeEvent(e.id)}
               />
             </li>
           ))}

@@ -46,6 +46,82 @@
   }
 }
 
+:root[data-theme="green"] {
+  --bg: #ebf2e8;
+  --fg: #1d2b1f;
+  --muted: #546b57;
+  --faint: #677d69;
+  --accent: #2c6438;
+  --accent-soft: #d7e9d4;
+  --on-accent: #ffffff;
+  --card: #f7fbf5;
+  --line: #d4e3cf;
+  --sand: #dcead7;
+  --sand-fg: #36503a;
+  --err: #b5452f;
+  --late: #b5452f;
+  --note-bar: #79a67d;
+  --shadow: 0 1px 0 var(--line), 0 6px 18px -12px rgb(25 65 30 / 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="green"] {
+    --bg: #131d16;
+    --fg: #e5f0e6;
+    --muted: #9eb7a2;
+    --faint: #849e88;
+    --accent: #7ec98d;
+    --accent-soft: #223828;
+    --on-accent: #0f2014;
+    --card: #1c2920;
+    --line: #2d3f32;
+    --sand: #27392c;
+    --sand-fg: #cde0d0;
+    --err: #eb8c76;
+    --late: #eb8c76;
+    --note-bar: #5c8a63;
+    --shadow: 0 1px 0 var(--line), 0 6px 18px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+:root[data-theme="brown"] {
+  --bg: #f3e9e0;
+  --fg: #2f2119;
+  --muted: #7a5c4b;
+  --faint: #8c6f5e;
+  --accent: #91472c;
+  --accent-soft: #f0dcd1;
+  --on-accent: #ffffff;
+  --card: #fdf9f5;
+  --line: #e4d3c5;
+  --sand: #eadbd0;
+  --sand-fg: #5c4032;
+  --err: #b5342b;
+  --late: #b5342b;
+  --note-bar: #b87a58;
+  --shadow: 0 1px 0 var(--line), 0 6px 18px -12px rgb(90 45 20 / 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="brown"] {
+    --bg: #201915;
+    --fg: #f0e6dc;
+    --muted: #baa393;
+    --faint: #9e8878;
+    --accent: #df9574;
+    --accent-soft: #3a271f;
+    --on-accent: #24130b;
+    --card: #2c221d;
+    --line: #41332c;
+    --sand: #3a2e27;
+    --sand-fg: #e0cfc2;
+    --err: #ef8375;
+    --late: #ef8375;
+    --note-bar: #a86d4f;
+    --shadow: 0 1px 0 var(--line), 0 6px 18px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -144,10 +220,16 @@ h2 {
 
 .task-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   min-height: 3.5rem;
-  padding-left: 0.75rem;
+  padding: 0.2rem 0.25rem 0.2rem 0.75rem;
+}
+
+.task-row .confirm {
+  flex-basis: 100%;
+  padding: 0.25rem 0.5rem 0.5rem 0;
 }
 
 .kind-icon {
@@ -214,7 +296,8 @@ button.icon {
 }
 
 button.tick,
-button.more {
+button.more,
+button.remove-x {
   flex: none;
   min-width: 2.75rem;
   padding: 0;
@@ -230,6 +313,12 @@ button.tick {
 
 button.more {
   color: var(--muted);
+}
+
+button.remove-x {
+  color: var(--err);
+  font-size: 1.05rem;
+  font-weight: 700;
 }
 
 a.btn {
@@ -614,6 +703,7 @@ button.link {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   min-height: 2.75rem;
   font-size: 0.78rem;
   font-weight: 600;
@@ -622,9 +712,107 @@ button.link {
   color: var(--faint);
 }
 
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.who-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  background: var(--sand);
+  color: var(--sand-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+}
+
 .top-line .header-btn {
   margin-right: -0.5rem;
   color: var(--faint);
+}
+
+/* Settings: themes & archived plants */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.theme-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  min-height: 4.5rem;
+  padding: 0.7rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--fg);
+  font-weight: 600;
+  text-align: left;
+}
+
+.theme-swatch.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.swatch-dots {
+  display: inline-flex;
+  align-items: center;
+}
+
+.swatch-dot {
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  border: 1px solid rgb(0 0 0 / 0.15);
+}
+
+.swatch-dot + .swatch-dot {
+  margin-left: -0.35rem;
+}
+
+.theme-name {
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.theme-hint {
+  font-size: 0.74rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.archived-toggle {
+  margin-top: 0.5rem;
+  padding-left: 0.25rem;
+}
+
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.archived-row > .plain-link {
+  flex: 1;
+  min-width: 0;
+}
+
+.archived-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .greeting {

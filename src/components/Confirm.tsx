@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-/** A destructive action that asks once, in place, before it runs. `compact` shows a small "⋯" (named by `label` for screen readers) instead of a labelled button. */
+/** A destructive action that asks once, in place, before it runs. `compact` shows a red "✕" (named by `label` for screen readers) instead of a labelled button. */
 export function Confirm({
   label,
   prompt,
@@ -18,8 +18,8 @@ export function Confirm({
   const [busy, setBusy] = useState(false);
   if (!asking)
     return compact ? (
-      <button type="button" className="more" aria-label={label} onClick={() => setAsking(true)}>
-        ⋯
+      <button type="button" className="remove-x" aria-label={label} onClick={() => setAsking(true)}>
+        ✕
       </button>
     ) : (
       <button type="button" className="ghost danger" onClick={() => setAsking(true)}>
@@ -46,7 +46,7 @@ export function Confirm({
         {confirmLabel}
       </button>
       <button type="button" className="ghost" onClick={() => setAsking(false)}>
-        Keep it
+        Cancel
       </button>
     </div>
   );
