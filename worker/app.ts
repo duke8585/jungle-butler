@@ -1,8 +1,18 @@
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { EventCreateSchema, PlantCreateSchema, PlantPatchSchema, RoomCreateSchema, RoomPatchSchema, TaskCreateSchema, TaskPatchSchema } from "../shared/api";
-import { type Due, nextDue } from "../shared/care";
+import {
+  EventCreateSchema,
+  type HomeResponse,
+  PlantCreateSchema,
+  PlantPatchSchema,
+  type PlantResponse,
+  RoomCreateSchema,
+  RoomPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+} from "../shared/api";
+import { nextDue } from "../shared/care";
 import { localDateOf } from "../shared/date";
 import {
   EventIdSchema,
@@ -102,7 +112,7 @@ export function createApp(now: () => Date = () => new Date()) {
             tasks: tasks.filter((t) => t.plantId === plant.id).map((task) => ({ task, due: nextDue(task, events, settings, today) })),
           })),
       })),
-    });
+    } satisfies HomeResponse);
   });
 
   app.get("/plants/:id", async (c) => {
@@ -118,9 +128,9 @@ export function createApp(now: () => Date = () => new Date()) {
     return c.json({
       today,
       plant: found(plant, "plant"),
-      tasks: tasks.map((task) => ({ task, due: nextDue(task, events, settings, today) satisfies Due })),
+      tasks: tasks.map((task) => ({ task, due: nextDue(task, events, settings, today) })),
       timeline: history,
-    });
+    } satisfies PlantResponse);
   });
 
   app.post("/events", async (c) => {

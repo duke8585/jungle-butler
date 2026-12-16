@@ -1,6 +1,23 @@
-/** Request bodies of the HTTP API. Shared so the app builds exactly what the Worker accepts. */
+/** Request bodies and response shapes of the HTTP API. Shared so the app builds exactly what the Worker accepts and reads what it sends. */
 import { z } from "zod";
-import { LocalDateSchema, PlantIdSchema, RoomIdSchema, SeasonOverrideSchema, TaskIdSchema, TriggerSchema } from "./model";
+import type { Due } from "./care";
+import {
+  type CareEvent,
+  type LocalDate,
+  LocalDateSchema,
+  type Plant,
+  PlantIdSchema,
+  type Room,
+  RoomIdSchema,
+  SeasonOverrideSchema,
+  type Task,
+  TaskIdSchema,
+  TriggerSchema,
+} from "./model";
+
+export type TaskView = { task: Task; due: Due };
+export type HomeResponse = { today: LocalDate; rooms: { room: Room; plants: { plant: Plant; tasks: TaskView[] }[] }[] };
+export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[] };
 
 const name = z.string().trim().min(1).max(100);
 /** Blank means no value: the form can send an emptied field as it is. */
