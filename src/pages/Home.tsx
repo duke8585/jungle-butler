@@ -4,7 +4,7 @@ import type { LocalDate } from "../../shared/model";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
-import { ago, dueLabel } from "../lib/format";
+import { ago, dueLabel, longDate } from "../lib/format";
 import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
 import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
 import { useResource } from "../lib/resource";
@@ -100,6 +100,7 @@ function Journal({ home }: { home: HomeResponse }) {
 
   return (
     <>
+      <p className="home-date">{longDate(home.today)}</p>
       <h1 className="greeting">{greeting(new Date().getHours())}</h1>
       <p className="lede">
         {hasPlants ? (
