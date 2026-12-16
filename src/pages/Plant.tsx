@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlantResponse, TaskView } from "../../shared/api";
-import type { CareEvent, LocalDate, Plant as PlantModel } from "../../shared/model";
+import type { CareEvent, LocalDate, Photo, Plant as PlantModel } from "../../shared/model";
 import { Header } from "../components/Header";
+import { Lightbox } from "../components/Lightbox";
+import { PhotoPicker } from "../components/PhotoPicker";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent } from "../lib/actions";
@@ -9,7 +11,9 @@ import { api, errorText } from "../lib/api";
 import { useArmed } from "../lib/armed";
 import { ago, dueLabel, shortDate } from "../lib/format";
 import { useHome } from "../lib/home";
+import type { PreparedPhoto } from "../lib/image";
 import { afterLabel, kindIcon, kindLabel, triggerText } from "../lib/kinds";
+import { photoSrc, savePhotoNote } from "../lib/photos";
 import { refreshAll, useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
 import { showToast } from "../lib/toast";
@@ -74,7 +78,7 @@ function TaskRow({
   );
 }
 
-function eventTitle(e: CareEvent, tasks: TaskView[], today: LocalDate): string {
+function eventTitle(e: CareEvent, tasks: TaskView[], today: LocalDate, hasPhotos: boolean): string {
   const kind = kindOf(tasks, e.taskId);
   const what = kind ? `${kindIcon(kind)} ${kindLabel(kind)}` : e.kind === "note" ? "" : "a removed task";
   switch (e.kind) {
@@ -85,32 +89,68 @@ function eventTitle(e: CareEvent, tasks: TaskView[], today: LocalDate): string {
     case "snooze":
       return `${what} snoozed until ${shortDate(e.until, today)}`;
     case "note":
+      if (hasPhotos && !e.note) return what ? `📷 Photo on ${what}` : "📷 Photo";
       return what ? `📝 Note on ${what}` : "📝 Note";
   }
 }
 
-function NoteForm({ plant, onDone }: { plant: PlantModel; onDone: () => void }) {
+function NoteForm({ plant, onDone, autoFocus = true }: { plant: PlantModel; onDone: () => void; autoFocus?: boolean }) {
   const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [busy, setBusy] = useState(false);
+  const noteInput = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (autoFocus) noteInput.current?.focus();
+  }, [autoFocus]);
+
+  const cleanup = () => {
+    for (const p of photos) URL.revokeObjectURL(p.previewUrl);
+  };
+
+  const cancel = () => {
+    cleanup();
+    onDone();
+  };
+
   return (
     <form
       className="stack card"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!note.trim() && photos.length === 0) return;
         setBusy(true);
-        if (await logEvent({ kind: "note", plantId: plant.id, note }, `${plant.name}: note added`)) onDone();
+        const ok =
+          photos.length > 0
+            ? await savePhotoNote(
+                { plantId: plant.id, note, photos },
+                `${plant.name}: ${photos.length === 1 ? "photo added" : `${photos.length} photos added`}`,
+              )
+            : await logEvent({ kind: "note", plantId: plant.id, note }, `${plant.name}: note added`);
         setBusy(false);
+        if (ok) {
+          cleanup();
+          onDone();
+        }
       }}
     >
       <label>
         Note about {plant.name}
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={2000} placeholder="New leaf unfurling" ref={(el) => el?.focus()} />
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={3}
+          maxLength={2000}
+          placeholder={photos.length > 0 ? "Optional caption" : "New leaf unfurling"}
+          ref={noteInput}
+        />
       </label>
+      <PhotoPicker photos={photos} onChange={setPhotos} disabled={busy} />
       <div className="row-actions">
-        <button type="submit" className="primary" disabled={busy || !note.trim()}>
-          Save note
+        <button type="submit" className="primary" disabled={busy || (!note.trim() && photos.length === 0)}>
+          {busy ? "Saving…" : photos.length > 0 && !note.trim() ? "Save photo" : "Save note"}
         </button>
-        <button type="button" className="ghost" onClick={onDone}>
+        <button type="button" className="ghost" disabled={busy} onClick={cancel}>
           Cancel
         </button>
       </div>
@@ -118,14 +158,19 @@ function NoteForm({ plant, onDone }: { plant: PlantModel; onDone: () => void }) 
   );
 }
 
-function Body({ data }: { data: PlantResponse }) {
-  const { plant, tasks, timeline, today } = data;
+function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) {
+  const { plant, tasks, timeline, photos, today } = data;
   const home = useHome();
   const room = home?.rooms.find((r) => r.room.id === plant.roomId)?.room.name;
   const [target, setTarget] = useState<TaskTarget | null>(null);
-  const [noting, setNoting] = useState(false);
+  const [noting, setNoting] = useState(openPhoto);
+  const [lightbox, setLightbox] = useState<Photo | null>(null);
   const { armed, tap } = useArmed<string>();
   const now = new Date();
+
+  useEffect(() => {
+    if (openPhoto) setNoting(true);
+  }, [openPhoto]);
 
   const restore = async () => {
     try {
@@ -217,11 +262,11 @@ function Body({ data }: { data: PlantResponse }) {
         <h2>Timeline</h2>
         {!noting && (
           <button type="button" className="ghost" onClick={() => setNoting(true)}>
-            + Add note
+            + Note / photo
           </button>
         )}
       </div>
-      {noting && <NoteForm plant={plant} onDone={() => setNoting(false)} />}
+      {noting && <NoteForm plant={plant} onDone={() => setNoting(false)} autoFocus={!openPhoto} />}
       {timeline.length === 0 ? (
         <p className="muted">Nothing logged yet.</p>
       ) : (
@@ -229,11 +274,21 @@ function Body({ data }: { data: PlantResponse }) {
           {timeline.map((e) => {
             const key = `event:${e.id}`;
             const isArmed = armed === key;
+            const entryPhotos = photos.filter((p) => p.eventId === e.id);
             return (
               <li key={e.id} className="timeline-item">
                 <div className="timeline-main">
-                  <strong>{eventTitle(e, tasks, today)}</strong>
+                  <strong>{eventTitle(e, tasks, today, entryPhotos.length > 0)}</strong>
                   {e.note && <span className="timeline-note">{e.note}</span>}
+                  {entryPhotos.length > 0 && (
+                    <div className="timeline-photos">
+                      {entryPhotos.map((p) => (
+                        <button key={p.id} type="button" className="photo-thumb-btn" aria-label={`Open photo of ${plant.name}`} onClick={() => setLightbox(p)}>
+                          <img src={photoSrc(p.id)} alt={e.note ?? plant.name} loading="lazy" className="photo-thumb" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <span className="muted small">
                     {e.by} · {ago(e.at, now)}
                   </span>
@@ -259,11 +314,12 @@ function Body({ data }: { data: PlantResponse }) {
           editHref={`${plantHref(plant.id)}/tasks/${encodeURIComponent(target.taskId)}`}
         />
       )}
+      {lightbox && <Lightbox photo={lightbox} alt={`Photo of ${plant.name}`} onClose={() => setLightbox(null)} />}
     </>
   );
 }
 
-export function PlantPage({ id }: { id: string }) {
+export function PlantPage({ id, openPhoto = false }: { id: string; openPhoto?: boolean }) {
   const { data, error } = useResource<PlantResponse>(`/plants/${encodeURIComponent(id)}`);
   return (
     <>
@@ -282,7 +338,7 @@ export function PlantPage({ id }: { id: string }) {
       <main className="page">
         {error && <p className="err">{error}</p>}
         {!data && !error && <p className="muted">Loading</p>}
-        {data && <Body data={data} />}
+        {data && <Body data={data} openPhoto={openPhoto} />}
       </main>
     </>
   );

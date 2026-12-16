@@ -124,7 +124,7 @@ npm run db:migrate:remote   # production
 npm run db:migrate:stg      # staging
 ```
 
-`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. `migrations/0002_plant_icon.sql` adds the column that points a plant at its icon. `migrations/0003_task_schedule.sql` adds task `start_date` and the `fixed` flag for fixed-rhythm schedules. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
+`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. `migrations/0002_plant_icon.sql` adds the column that points a plant at its icon. `migrations/0003_task_schedule.sql` adds task `start_date` and the `fixed` flag for fixed-rhythm schedules. `migrations/0004_photos.sql` adds the `photos` table for private timeline photos stored in R2. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
 
 ## 7. Deploy
 
@@ -155,7 +155,7 @@ The Worker is its own OAuth authorization server for `/mcp` (dynamic client regi
 
 The browser opens `/authorize`, goes through the normal login if needed, and shows "<client> wants to read and edit your jungle-butler plants as <user>". The connection acts as the person who approved. To connect as another member, log in as them first. Access tokens last 1 hour, refresh tokens 30 days. There is no revoke UI; deleting the keys in the `OAUTH_KV` namespace cuts every connection off.
 
-The MCP server exposes `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant`, `upsert_task`, `get_plant_icon` and `redraw_plant_icon`. Every write is attributed to the household member who approved the OAuth grant.
+The MCP server exposes `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant`, `upsert_task`, `get_photo`, `get_plant_icon` and `redraw_plant_icon`. Every write is attributed to the household member who approved the OAuth grant.
 
 Check the endpoint:
 

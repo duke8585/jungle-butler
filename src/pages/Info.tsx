@@ -38,7 +38,7 @@ export function InfoPage() {
           <ul className="info-list">
             <li>
               Tap <strong>Watered / Done</strong> on the home screen (with a quick <strong>Undo</strong> bar), or <strong>Later…</strong> to skip, snooze, or
-              add a note.
+              add a note with photos (from your Photo Library or camera, resized on-device and stored privately).
             </li>
             <li>
               On a plant page, tap red <strong>✕</strong> twice to remove a task or timeline entry. Removing a task keeps its past history on the timeline;

@@ -1215,3 +1215,144 @@ button.link {
 .hero-text .icon-btn {
   margin: 0.25rem 0 0 -1rem;
 }
+
+/* Photos, drafts & lightbox */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.photo-picker {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.photo-add-btn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.photo-drafts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-draft {
+  position: relative;
+  width: 4.75rem;
+  height: 4.75rem;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.photo-draft img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-draft-remove {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding: 0;
+  border-radius: 999px;
+  background: rgb(20 20 20 / 0.72);
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.timeline-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.photo-thumb-btn {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  overflow: hidden;
+}
+
+.photo-thumb {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+.photo-thumb.sm {
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: 10px;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom))
+    calc(1rem + env(safe-area-inset-left));
+  background: rgb(12 12 10 / 0.88);
+}
+
+.lightbox-scrim {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.lightbox-close {
+  position: fixed;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  z-index: 2;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border-radius: 999px;
+  background: rgb(35 35 32 / 0.85);
+  color: #fff;
+  font-size: 1.15rem;
+}
+
+.lightbox-img {
+  position: relative;
+  z-index: 1;
+  max-width: min(92vw, 60rem);
+  max-height: calc(100dvh - 5rem);
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  object-fit: contain;
+}

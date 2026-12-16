@@ -20,7 +20,7 @@ function Page() {
     case "plantNew":
       return <PlantNewPage roomId={route.roomId} />;
     case "plant":
-      return <PlantPage id={route.id} />;
+      return <PlantPage id={route.id} openPhoto={route.openPhoto} />;
     case "plantEdit":
       return <PlantEditPage id={route.id} />;
     case "taskNew":

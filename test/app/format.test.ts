@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Room, RoomId } from "../../shared/model";
 import { ago, dueLabel } from "../../src/lib/format";
+import { scaledSize } from "../../src/lib/image";
 import { afterLabel, kindIcon, triggerText } from "../../src/lib/kinds";
 import { moveRoom } from "../../src/lib/rooms";
 
@@ -76,5 +77,13 @@ describe("moveRoom", () => {
   });
   it("renumbers rooms that share a position so the move takes effect", () => {
     expect(moveRoom([room("a", 1), room("b", 1)], "b" as RoomId, "up")).toEqual([{ id: "a", position: 2 }]);
+  });
+});
+
+describe("scaledSize", () => {
+  it("shrinks landscape and portrait images to at most 1600px on the long side without upscaling", () => {
+    expect(scaledSize(4000, 3000)).toEqual({ width: 1600, height: 1200 });
+    expect(scaledSize(3000, 4000)).toEqual({ width: 1200, height: 1600 });
+    expect(scaledSize(800, 600)).toEqual({ width: 800, height: 600 });
   });
 });

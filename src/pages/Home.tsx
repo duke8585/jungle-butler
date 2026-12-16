@@ -7,6 +7,7 @@ import { logEvent, useInFlight } from "../lib/actions";
 import { ago, dueLabel, longDate } from "../lib/format";
 import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
 import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
+import { photoSrc } from "../lib/photos";
 import { useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
 
@@ -74,11 +75,18 @@ function Notes({ home }: { home: HomeResponse }) {
     <>
       <h2 className="journal-h">From the journal</h2>
       <ul className="notes">
-        {home.recentNotes.map(({ event, plant }) => (
+        {home.recentNotes.map(({ event, plant, photos }) => (
           <li key={event.id}>
             <Link href={plantHref(plant.id)} className="note-card">
               <span className="note-meta">{[plant.name, roomName(plant.roomId)].filter(Boolean).join(" · ")}</span>
-              <span className="note-quote">“{event.note}”</span>
+              {event.note && <span className="note-quote">“{event.note}”</span>}
+              {photos && photos.length > 0 && (
+                <span className="timeline-photos">
+                  {photos.map((p) => (
+                    <img key={p.id} src={photoSrc(p.id)} alt={event.note ?? plant.name} loading="lazy" className="photo-thumb sm" />
+                  ))}
+                </span>
+              )}
               <span className="note-meta">
                 {event.by} · {ago(event.at, now)}
               </span>
