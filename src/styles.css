@@ -359,7 +359,7 @@ input[type="checkbox"] {
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 60;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -514,6 +514,11 @@ input[type="checkbox"] {
   flex-direction: column;
   gap: 0.2rem;
   padding: 0.6rem 0.75rem;
+}
+
+.timeline-item .confirm,
+.timeline-item .ghost {
+  margin-left: -1rem;
 }
 
 .timeline-note {
