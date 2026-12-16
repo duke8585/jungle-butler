@@ -65,9 +65,11 @@ const TaskRow = z
     plant_id: PlantIdSchema,
     kind: z.string(),
     trigger: z.enum(["every_days", "every_nth"]),
+    fixed: z.number().int().min(0).max(1),
     every_days: z.number().int().nullable(),
     every_nth: z.number().int().nullable(),
     of_task_id: TaskIdSchema.nullable(),
+    start_date: LocalDateSchema.nullable(),
     active_until: LocalDateSchema.nullable(),
     season_factor_override: z
       .string()
@@ -82,8 +84,11 @@ const TaskRow = z
       plantId: r.plant_id,
       kind: r.kind,
       trigger: TriggerSchema.parse(
-        r.trigger === "every_days" ? { type: "every_days", days: r.every_days } : { type: "every_nth", n: r.every_nth, ofTaskId: r.of_task_id },
+        r.trigger === "every_days"
+          ? { type: r.fixed === 1 ? "every_days" : "after_days", days: r.every_days }
+          : { type: "every_nth", n: r.every_nth, ofTaskId: r.of_task_id },
       ),
+      startDate: r.start_date,
       activeUntil: r.active_until,
       seasonOverride: r.season_factor_override,
       createdAt: r.created_at,
@@ -150,7 +155,7 @@ export async function getSettings(db: D1Database): Promise<Settings> {
 
 const ROOM = "id, name, position, created_at";
 const PLANT = "id, room_id, name, species, notes, icon_key, created_at, archived_at";
-const TASK = "id, plant_id, kind, trigger, every_days, every_nth, of_task_id, active_until, season_factor_override, created_at, archived_at";
+const TASK = "id, plant_id, kind, trigger, fixed, every_days, every_nth, of_task_id, start_date, active_until, season_factor_override, created_at, archived_at";
 const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
 
 export const listRooms = (db: D1Database) => rows(db, RoomRow, `SELECT ${ROOM} FROM rooms ORDER BY position, name`);
@@ -240,30 +245,32 @@ export async function updatePlant(
 export const setPlantIcon = (db: D1Database, id: PlantId, iconKey: string) => update(db, "plants", id, { icon_key: iconKey });
 
 const triggerColumns = (t: Trigger) =>
-  t.type === "every_days"
-    ? { trigger: t.type, every_days: t.days, every_nth: null, of_task_id: null }
-    : { trigger: t.type, every_days: null, every_nth: t.n, of_task_id: t.ofTaskId };
+  t.type === "every_nth"
+    ? { trigger: "every_nth", fixed: 0, every_days: null, every_nth: t.n, of_task_id: t.ofTaskId }
+    : { trigger: "every_days", fixed: t.type === "every_days" ? 1 : 0, every_days: t.days, every_nth: null, of_task_id: null };
 
 const overrideColumn = (o: SeasonOverride | null | undefined) => (o === undefined ? undefined : o === null ? null : JSON.stringify(o));
 
 export async function createTask(
   db: D1Database,
   now: Instant,
-  input: { plantId: PlantId; kind: string; trigger: Trigger; activeUntil?: string | null; seasonOverride?: SeasonOverride | null },
+  input: { plantId: PlantId; kind: string; trigger: Trigger; startDate?: string | null; activeUntil?: string | null; seasonOverride?: SeasonOverride | null },
 ): Promise<Task> {
   const id = crypto.randomUUID();
   const t = triggerColumns(input.trigger);
   await run(
     db,
-    `INSERT INTO tasks (id, plant_id, kind, trigger, every_days, every_nth, of_task_id, active_until, season_factor_override, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    `INSERT INTO tasks (id, plant_id, kind, trigger, fixed, every_days, every_nth, of_task_id, start_date, active_until, season_factor_override, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
     id,
     input.plantId,
     input.kind,
     t.trigger,
+    t.fixed,
     t.every_days,
     t.every_nth,
     t.of_task_id,
+    input.startDate ?? null,
     input.activeUntil ?? null,
     overrideColumn(input.seasonOverride) ?? null,
     now,
@@ -274,11 +281,19 @@ export async function createTask(
 export async function updateTask(
   db: D1Database,
   id: TaskId,
-  patch: { kind?: string; trigger?: Trigger; activeUntil?: string | null; seasonOverride?: SeasonOverride | null; archivedAt?: Instant | null },
+  patch: {
+    kind?: string;
+    trigger?: Trigger;
+    startDate?: string | null;
+    activeUntil?: string | null;
+    seasonOverride?: SeasonOverride | null;
+    archivedAt?: Instant | null;
+  },
 ): Promise<Task | null> {
   await update(db, "tasks", id, {
     kind: patch.kind,
     ...(patch.trigger && triggerColumns(patch.trigger)),
+    start_date: patch.startDate,
     active_until: patch.activeUntil,
     season_factor_override: overrideColumn(patch.seasonOverride),
     archived_at: patch.archivedAt,

@@ -45,6 +45,7 @@ export const TaskCreateSchema = z.strictObject({
   plantId: PlantIdSchema,
   kind: name,
   trigger: TriggerSchema,
+  startDate: LocalDateSchema.nullable().optional(),
   activeUntil: LocalDateSchema.nullable().optional(),
   seasonOverride: SeasonOverrideSchema.nullable().optional(),
 });

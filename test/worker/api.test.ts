@@ -45,13 +45,13 @@ const create = async (path: string, body: unknown): Promise<Json> => {
   return Object.values(res.json)[0];
 };
 
-const everyDays = (plantId: string, days: number, kind = "water") => create("/tasks", { plantId, kind, trigger: { type: "every_days", days } });
+const afterDays = (plantId: string, days: number, kind = "water") => create("/tasks", { plantId, kind, trigger: { type: "after_days", days } });
 
 /** A kitchen with a monstera that has a 7-day water task and a fertilize task every 3rd watering. */
 async function household() {
   const room = await create("/rooms", { name: "Living room" });
   const plant = await create("/plants", { roomId: room.id, name: "Monstera", species: "Monstera deliciosa" });
-  const water = await everyDays(plant.id, 7);
+  const water = await afterDays(plant.id, 7);
   const fertilize = await create("/tasks", { plantId: plant.id, kind: "fertilize", trigger: { type: "every_nth", n: 3, ofTaskId: water.id } });
   return { room, plant, water, fertilize };
 }
@@ -111,7 +111,7 @@ describe("GET /home", () => {
     const basil = await create("/plants", { roomId: kitchen.id, name: "Basil" });
     const fern = await create("/plants", { roomId: hall.id, name: "Fern" });
     await api("PATCH", `/plants/${fern.id}`, { archived: true });
-    await everyDays(basil.id, 3);
+    await afterDays(basil.id, 3);
 
     const { today, rooms } = await home();
     expect(today).toBe("2026-12-16");
@@ -127,10 +127,10 @@ describe("GET /home", () => {
     const [{ plants }] = (await home()).rooms;
     expect(plants[0].tasks).toEqual([
       {
-        task: expect.objectContaining({ id: water.id, kind: "water", trigger: { type: "every_days", days: 7 } }),
+        task: expect.objectContaining({ id: water.id, kind: "water", trigger: { type: "after_days", days: 7 }, startDate: "2026-12-16" }),
         due: { state: "due", on: "2026-12-16", overdueDays: 0 },
       },
-      { task: expect.objectContaining({ id: fertilize.id }), due: { state: "after", remaining: 3, ofTaskId: water.id } },
+      { task: expect.objectContaining({ id: fertilize.id, startDate: "2026-12-16" }), due: { state: "after", remaining: 3, ofTaskId: water.id } },
     ]);
   });
 
@@ -282,12 +282,35 @@ describe("rooms, plants and tasks", () => {
     expect((await api("PATCH", `/plants/${plant.id}`, { species: " " })).json.plant.species).toBeNull();
   });
 
-  it("changes a task's trigger and its season override", async () => {
+  it("changes a task's trigger, startDate and its season override", async () => {
     const { plant, water } = await household();
     await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" });
-    const res = await api("PATCH", `/tasks/${water.id}`, { trigger: { type: "every_days", days: 10 }, seasonOverride: { winter: 1 } });
-    expect(res.json.task).toMatchObject({ trigger: { type: "every_days", days: 10 }, seasonOverride: { winter: 1 } });
+    const res = await api("PATCH", `/tasks/${water.id}`, { trigger: { type: "after_days", days: 10 }, seasonOverride: { winter: 1 } });
+    expect(res.json.task).toMatchObject({ trigger: { type: "after_days", days: 10 }, seasonOverride: { winter: 1 } });
     expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-26" });
+
+    // Fixed schedule every_days keeps the rhythm from startDate even when done late.
+    const mist = await create("/tasks", {
+      plantId: plant.id,
+      kind: "mist",
+      trigger: { type: "every_days", days: 7 },
+      startDate: "2026-12-16",
+      seasonOverride: { winter: 1 },
+    });
+    expect(mist).toMatchObject({ kind: "mist", trigger: { type: "every_days", days: 7 }, startDate: "2026-12-16" });
+    now = new Date("2026-12-20T09:00:00.000Z");
+    await api("POST", "/events", { plantId: plant.id, taskId: mist.id, kind: "done" });
+    expect(await dueOf(plant.id, mist.id)).toEqual({ state: "due", on: "2026-12-23", overdueDays: 0 });
+  });
+
+  it("supports a future startDate on a new task and clearing it via PATCH", async () => {
+    const { plant } = await household();
+    const mist = await create("/tasks", { plantId: plant.id, kind: "mist", trigger: { type: "after_days", days: 5 }, startDate: "2026-12-22" });
+    expect(mist.startDate).toBe("2026-12-22");
+    expect(await dueOf(plant.id, mist.id)).toEqual({ state: "due", on: "2026-12-22", overdueDays: 0 });
+    const cleared = await api("PATCH", `/tasks/${mist.id}`, { startDate: null });
+    expect(cleared.json.task.startDate).toBeNull();
+    expect(await dueOf(plant.id, mist.id)).toEqual({ state: "due", on: "2026-12-16", overdueDays: 0 });
   });
 
   it.each([

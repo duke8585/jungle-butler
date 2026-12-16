@@ -10,19 +10,22 @@ const fertilize = "fertilize" as TaskId;
 
 const settings: Settings = { timezone: "UTC", winterMonths: [10, 11, 12, 1, 2, 3], factors: { summer: 1, winter: 1.5 } };
 
-const everyDays = (days: number, extra: Partial<Task> = {}): Task => ({
+const afterDays = (days: number, extra: Partial<Task> = {}): Task => ({
   id: water,
   plantId,
   kind: "water",
-  trigger: { type: "every_days", days },
+  trigger: { type: "after_days", days },
+  startDate: null,
   activeUntil: null,
   seasonOverride: null,
   createdAt: "2026-01-01T00:00:00.000Z" as Instant,
   archivedAt: null,
   ...extra,
 });
+const everyDays = (days: number, startDate: string | null, extra: Partial<Task> = {}): Task =>
+  afterDays(days, { trigger: { type: "every_days", days }, startDate: startDate as LocalDate | null, ...extra });
 const everyNth = (n: number, extra: Partial<Task> = {}): Task =>
-  everyDays(1, { id: fertilize, kind: "fertilize", trigger: { type: "every_nth", n, ofTaskId: water }, ...extra });
+  afterDays(1, { id: fertilize, kind: "fertilize", trigger: { type: "every_nth", n, ofTaskId: water }, ...extra });
 
 let seq = 0;
 /** `at` is a local-date string with an optional time, e.g. "2026-06-01" or "2026-06-01T23:30". */
@@ -40,7 +43,7 @@ const done = (at: string, taskId = water) => event("done", taskId, at);
 const skip = (at: string, taskId = water) => event("skip", taskId, at);
 const snooze = (at: string, until: string, taskId = water) => event("snooze", taskId, at, until);
 
-describe("every_days interval", () => {
+describe("after_days interval", () => {
   const cases: { name: string; days: number; events: CareEvent[]; today: string; on: string; overdue?: number; extra?: Partial<Task>; timezone?: string }[] = [
     { name: "summer: last done plus days", days: 7, events: [done("2026-06-01")], today: "2026-06-02", on: "2026-06-08" },
     { name: "winter: days times 1.5, rounded half up (7 -> 11)", days: 7, events: [done("2026-12-16")], today: "2026-12-16", on: "2026-12-27" },
@@ -53,7 +56,34 @@ describe("every_days interval", () => {
       on: "2026-06-12",
     },
     { name: "a skip restarts the interval like a done", days: 7, events: [done("2026-06-01"), skip("2026-06-05")], today: "2026-06-06", on: "2026-06-12" },
-    { name: "never done is due today", days: 7, events: [], today: "2026-06-06", on: "2026-06-06", overdue: 0 },
+    { name: "never done without startDate is due today", days: 7, events: [], today: "2026-06-06", on: "2026-06-06", overdue: 0 },
+    {
+      name: "never done with a future startDate waits until that day",
+      days: 7,
+      events: [],
+      today: "2026-06-06",
+      on: "2026-06-10",
+      overdue: 0,
+      extra: { startDate: date("2026-06-10") },
+    },
+    {
+      name: "never done with a past startDate is overdue since startDate",
+      days: 7,
+      events: [],
+      today: "2026-06-06",
+      on: "2026-06-02",
+      overdue: 4,
+      extra: { startDate: date("2026-06-02") },
+    },
+    {
+      name: "once done, startDate no longer overrides the interval",
+      days: 7,
+      events: [done("2026-06-05")],
+      today: "2026-06-06",
+      on: "2026-06-12",
+      overdue: 0,
+      extra: { startDate: date("2026-06-10") },
+    },
     { name: "events of another task are ignored", days: 7, events: [done("2026-06-05", fertilize)], today: "2026-06-06", on: "2026-06-06" },
     { name: "overdue days count from the due date", days: 7, events: [done("2026-06-01")], today: "2026-06-12", on: "2026-06-08", overdue: 4 },
     { name: "due today is not overdue", days: 7, events: [done("2026-06-01")], today: "2026-06-08", on: "2026-06-08", overdue: 0 },
@@ -96,8 +126,76 @@ describe("every_days interval", () => {
     },
   ];
   it.each(cases)("$name", ({ days, events, today, on, overdue, extra, timezone }) => {
-    const due = nextDue(everyDays(days, extra), events, { ...settings, timezone: timezone ?? "UTC" }, date(today));
+    const due = nextDue(afterDays(days, extra), events, { ...settings, timezone: timezone ?? "UTC" }, date(today));
     expect(due).toEqual({ state: "due", on: date(on), overdueDays: overdue ?? 0 });
+  });
+});
+
+describe("every_days fixed schedule", () => {
+  const cases: { name: string; days: number; start: string; events: CareEvent[]; today: string; on: string; overdue?: number; extra?: Partial<Task> }[] = [
+    { name: "never done is due on startDate", days: 7, start: "2026-06-16", events: [], today: "2026-06-16", on: "2026-06-16", overdue: 0 },
+    { name: "future startDate is not yet due", days: 7, start: "2026-06-20", events: [], today: "2026-06-16", on: "2026-06-20", overdue: 0 },
+    { name: "past startDate without care is overdue", days: 7, start: "2026-06-10", events: [], today: "2026-06-16", on: "2026-06-10", overdue: 6 },
+    { name: "done on time moves to next fixed slot", days: 7, start: "2026-06-16", events: [done("2026-06-16")], today: "2026-06-17", on: "2026-06-23" },
+    {
+      name: "done late still lands on the fixed rhythm (Jun 16, 23, 30...)",
+      days: 7,
+      start: "2026-06-16",
+      events: [done("2026-06-20")],
+      today: "2026-06-20",
+      on: "2026-06-23",
+    },
+    {
+      name: "skipping multiple slots jumps to the next slot after care",
+      days: 7,
+      start: "2026-06-16",
+      events: [done("2026-06-25")],
+      today: "2026-06-25",
+      on: "2026-06-30",
+    },
+    {
+      name: "done early fulfills the upcoming slot and advances by one",
+      days: 7,
+      start: "2026-06-16",
+      events: [done("2026-06-16"), done("2026-06-22")],
+      today: "2026-06-22",
+      on: "2026-06-30",
+    },
+    {
+      name: "skip advances the fixed slot like done",
+      days: 7,
+      start: "2026-06-16",
+      events: [skip("2026-06-20")],
+      today: "2026-06-20",
+      on: "2026-06-23",
+    },
+    {
+      name: "winter factor stretches each fixed slot (7 -> 11)",
+      days: 7,
+      start: "2026-12-16",
+      events: [done("2026-12-20")],
+      today: "2026-12-20",
+      on: "2026-12-27",
+    },
+    {
+      name: "winter into spring transitions cleanly per slot",
+      days: 7,
+      start: "2026-03-30",
+      events: [done("2026-03-30"), done("2026-04-10")],
+      today: "2026-04-11",
+      on: "2026-04-17",
+    },
+    {
+      name: "snooze pushes past the fixed slot",
+      days: 7,
+      start: "2026-06-16",
+      events: [done("2026-06-16"), snooze("2026-06-23", "2026-06-26")],
+      today: "2026-06-23",
+      on: "2026-06-26",
+    },
+  ];
+  it.each(cases)("$name", ({ days, start, events, today, on, overdue, extra }) => {
+    expect(nextDue(everyDays(days, start, extra), events, settings, date(today))).toEqual({ state: "due", on: date(on), overdueDays: overdue ?? 0 });
   });
 });
 
@@ -110,7 +208,7 @@ describe("seasonFactor", () => {
     ["2026-12-16", { winter: 1.2 }, 1.2],
     ["2026-12-16", { summer: 3 }, 1.5],
   ] as [string, SeasonOverride | null, number][])("%s with override %j is %s", (d, seasonOverride, factor) => {
-    expect(seasonFactor(everyDays(7, { seasonOverride }), settings, date(d))).toBe(factor);
+    expect(seasonFactor(afterDays(7, { seasonOverride }), settings, date(d))).toBe(factor);
   });
 });
 
@@ -159,6 +257,15 @@ describe("every_nth", () => {
   it.each(cases)("$name", ({ events, expected }) => {
     expect(nextDue(fert, events, settings, today)).toEqual(expected);
   });
+
+  it("ignores parent completions before startDate", () => {
+    const started = everyNth(2, { startDate: date("2026-06-10") });
+    expect(nextDue(started, [done("2026-06-01"), done("2026-06-08"), done("2026-06-10")], settings, today)).toEqual({
+      state: "after",
+      remaining: 1,
+      ofTaskId: water,
+    });
+  });
 });
 
 describe("snooze", () => {
@@ -175,7 +282,7 @@ describe("snooze", () => {
     { name: "a done after the snooze ends it", events: [snooze("2026-06-01", "2026-06-30"), done("2026-06-05")], on: "2026-06-12", overdue: 0 },
     { name: "works on a never-done task", events: [snooze("2026-06-01", "2026-06-15")], on: "2026-06-15", overdue: 0 },
   ])("$name", ({ events, on, overdue }) => {
-    expect(nextDue(everyDays(7), events, settings, today)).toEqual({ state: "due", on: date(on), overdueDays: overdue });
+    expect(nextDue(afterDays(7), events, settings, today)).toEqual({ state: "due", on: date(on), overdueDays: overdue });
   });
 });
 
@@ -186,7 +293,7 @@ describe("active_until", () => {
     ["ends later", "2026-06-30", "due"],
     ["no end", null, "due"],
   ] as [string, string | null, string][])("%s", (_name, activeUntil, state) => {
-    const task = everyDays(7, { activeUntil: activeUntil as LocalDate | null });
+    const task = afterDays(7, { activeUntil: activeUntil as LocalDate | null });
     expect(nextDue(task, [], settings, date("2026-06-10")).state).toBe(state);
   });
 
@@ -198,10 +305,10 @@ describe("active_until", () => {
 
 describe("dueWithin", () => {
   const today = date("2026-06-10");
-  const a = everyDays(7, { id: "a" as TaskId });
-  const b = everyDays(7, { id: "b" as TaskId });
-  const c = everyDays(7, { id: "c" as TaskId, activeUntil: date("2026-06-01") });
-  const d = everyDays(7, { id: "d" as TaskId });
+  const a = afterDays(7, { id: "a" as TaskId });
+  const b = afterDays(7, { id: "b" as TaskId });
+  const c = afterDays(7, { id: "c" as TaskId, activeUntil: date("2026-06-01") });
+  const d = afterDays(7, { id: "d" as TaskId });
   const events = [
     done("2026-06-01", "a" as TaskId), // due 06-08, overdue
     done("2026-06-07", "b" as TaskId), // due 06-14

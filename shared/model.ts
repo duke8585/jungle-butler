@@ -33,7 +33,11 @@ export const SEASONS = ["summer", "winter"] as const;
 export type Season = (typeof SEASONS)[number];
 
 export const TriggerSchema = z.discriminatedUnion("type", [
+  /** X days after the last done or skip event; due on `startDate` (or today) until first care. */
+  z.object({ type: z.literal("after_days"), days: z.number().int().positive() }),
+  /** Fixed calendar rhythm every N days from `startDate`, regardless of late care. */
   z.object({ type: z.literal("every_days"), days: z.number().int().positive() }),
+  /** Due after every Nth `done` of another task on the same plant. */
   z.object({ type: z.literal("every_nth"), n: z.number().int().positive(), ofTaskId: TaskIdSchema }),
 ]);
 export type Trigger = z.infer<typeof TriggerSchema>;
@@ -60,6 +64,7 @@ export type Task = {
   plantId: PlantId;
   kind: string;
   trigger: Trigger;
+  startDate: LocalDate | null;
   activeUntil: LocalDate | null;
   seasonOverride: SeasonOverride | null;
   createdAt: Instant;
