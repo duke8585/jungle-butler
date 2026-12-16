@@ -1,0 +1,151 @@
+# jungle-butler design
+
+jungle-butler reminds a household when its plants need care and keeps a timeline of what everyone did. It runs as one Cloudflare Worker per household: a PWA for people, an OAuth-protected MCP server for AI clients, and a daily cron that sends a Web Push digest. It has no sensors and does no detection. People tell it what they did.
+
+This page records the v1 decisions and why they were made.
+
+## Scope of v1
+
+In v1:
+
+- Plants, each with any number of care tasks (water, fertilize, repot, treat pests, or any other kind).
+- A per-plant timeline of events: done, skip, snooze, and free-text notes with photos.
+- Due dates computed from the timeline, adjusted by a household season factor.
+- One Web Push digest per scheduled run, sent to every subscribed device in the household.
+- An MCP server that reads and writes the same data, photos included.
+
+Out of v1, each addable later without changing the schema:
+
+- Telegram and email notifications. Web Push is the only channel.
+- A species database or care advice.
+- Home Assistant entities.
+- Per-task season factors (the column exists, nothing sets it yet).
+- An assigned caretaker per plant. Any household member picks up any task.
+
+## One household per deployment
+
+Each deployment serves one household. Members log in with Google or GitHub, and an allowlist in the Worker config (`LOGINS`) names who may enter. Everyone sees every plant. There is no `owner_id` anywhere, because there is only one owner.
+
+Anyone who wants their own jungle-butler deploys their own Worker. A hosted multi-tenant service would add tenant isolation, abuse handling and data responsibility for strangers, none of which a household needs.
+
+## Data model
+
+The timeline is the source of truth. Due dates are never stored; they are computed from the timeline every time someone asks.
+
+```
+plants   (id, name, location, notes, created_at, archived_at)
+tasks    (id, plant_id, kind, trigger, every_days, every_nth, of_task_id,
+          active_until, season_factor_override, created_at, archived_at)
+events   (id, plant_id, task_id?, kind, snooze_until?, note?, by_user, at)
+photos   (id, event_id, r2_key, width, height, bytes, created_at)
+settings (single row: timezone, winter_months, season factors, digest schedule)
+push_subscriptions (endpoint, user, p256dh, auth, created_at, last_ok_at)
+```
+
+### Tasks have a kind and a trigger
+
+`kind` is free text, so a household can add "mist" or "rotate" without a code change. `trigger` decides when the task is due and is one of two shapes:
+
+| trigger | fields | example |
+|---|---|---|
+| `every_days` | `every_days` | Water the monstera every 7 days. Repot every 730 days. |
+| `every_nth` | `every_nth`, `of_task_id` | Fertilize with every 3rd watering of task `t1`. |
+
+`active_until` ends a task series, for example a pest treatment repeated every 7 days until the infestation is gone.
+
+### Events belong to a plant, tasks are optional
+
+A `done`, `skip` or `snooze` event points at a task. A `note` event points only at the plant, because "new leaf unfurling" or "thrips under the leaves" is about the plant, not about a task. Photos attach to any event.
+
+| event | plant | task | kind | note | by_user |
+|---|---|---|---|---|---|
+| e1 | monstera | t1 | done | | sam |
+| e2 | monstera | | note | new leaf unfurling | alex |
+| e3 | calathea | t4 | done | sprayed spinosad, both sides | alex |
+| e4 | monstera | t1 | snooze | | alex |
+
+`by_user` comes from the login, never from the request body. Events are append-only. A mistake is fixed by deleting the event, not by editing state somewhere else.
+
+`skip` means "not needed this time". It restarts the interval like `done`, but it does not count as a watering for an `every_nth` task.
+
+### Due dates
+
+One pure function computes when a task is next due. The Worker uses it for the API, the MCP tools and the digest, so the three can never disagree.
+
+```
+seasonFactor(task, settings, date):
+  season = month(date in settings.timezone) in settings.winter_months ? "winter" : "summer"
+  return task.season_factor_override?[season] ?? settings.factors[season]
+
+nextDue(task, events, settings, today):
+  if task.active_until < today: not due
+  every_days: base = lastDoneOrSkip(task) + round(task.every_days * seasonFactor(...))
+              (a task never done is due today)
+  every_nth:  due today once doneCount(of_task since lastDone(task)) >= task.every_nth
+  return max(base, latestSnoozeUntil(task))
+```
+
+The season factor is a household setting (for example summer 1.0 and winter 1.5, with October to March as winter). The per-task override column exists so that a later version can let a fern ignore winter, without a migration.
+
+## Notifications
+
+The PWA is where people act. A push notification only tells them to open it.
+
+- A cron trigger runs every hour. Each run converts "now" to the household timezone and sends a digest only when the local time matches the digest schedule for the current season. Running hourly makes the schedule follow daylight-saving changes without any cron edits.
+- Default schedule: daily at 08:00 in summer, Sundays at 09:00 in winter.
+- A digest lists every task due within its window: today for a daily digest, the next 7 days for a weekly one. Overdue tasks stay in every digest until someone marks them done, skips or snoozes them. There is no separate nagging logic.
+- One push per digest, for example "4 plants need care this week". On Android the notification can carry action buttons. On iOS, Web Push works only for a PWA added to the home screen and shows no action buttons, so tapping opens the app on the due list.
+- The Worker signs pushes with VAPID keys using Web Crypto. A push service answering 404 or 410 means the subscription is dead, and the Worker deletes it. The app shows whether this device is subscribed.
+- `notify(digest)` is the only function that knows about Web Push. A second channel would be a second implementation of that function.
+
+## Photos
+
+Photos live in a private R2 bucket and are served only through the Worker, to a logged-in household member or an MCP client with a valid token. There are no public URLs.
+
+The browser shrinks every photo before upload, to at most 1600 px on the long side as JPEG or WebP. A phone photo of several megabytes becomes a few hundred kilobytes, and the Worker never needs an image library.
+
+The MCP server returns photos as MCP image content, so an AI client can look at a plant's timeline, photos included.
+
+## MCP server
+
+The MCP server lives at `/mcp`, protected by `@cloudflare/workers-oauth-provider`. The OAuth login is the same Google or GitHub login and allowlist as the app. Tools act as the logged-in member, so `by_user` is filled in the same way.
+
+Planned tools:
+
+| tool | does |
+|---|---|
+| `list_plants` | Plants with their tasks and next due dates. |
+| `list_due` | Tasks due within a window, overdue first. |
+| `plant_timeline` | A plant's events, newest first, with photo ids. |
+| `get_photo` | One photo as image content. |
+| `log_event` | Record done, skip, snooze or a note. |
+| `upsert_plant` | Create or edit a plant. |
+| `upsert_task` | Create or edit a task and its trigger. |
+
+## Stack
+
+The stack is the same as the author's other household Workers, so the setup, login and deploy steps carry over.
+
+| part | choice |
+|---|---|
+| Runtime | One Cloudflare Worker with static assets, `run_worker_first` so login guards the app shell too. |
+| API | Hono. |
+| App | React with Vite (`@cloudflare/vite-plugin`), installable as a PWA with a hand-written service worker. |
+| Data | D1 with plain SQL migrations. |
+| Photos | R2. |
+| MCP | `agents` (`createMcpHandler`) and `@modelcontextprotocol/server`, behind `@cloudflare/workers-oauth-provider` v1. |
+| Push | Web Push with VAPID, sent with Web Crypto from the Worker. |
+| Tests | Vitest, with the care logic tested as pure functions. |
+
+Account-specific config (`wrangler.jsonc`, `.dev.vars`) is gitignored. `wrangler.example.jsonc` is the template, and real people's logins never go into tracked files.
+
+## Build order
+
+Each step ends in something that runs and is checked before the next one starts.
+
+1. Scaffold: the Worker, login with the allowlist, the PWA shell, an MCP endpoint with one read-only tool, and tests running.
+2. Schema and the care logic: migrations, `nextDue`, `seasonFactor`, and tests for both.
+3. App: the plant list with due chips, a plant page with its timeline, and done, skip, snooze and note actions.
+4. MCP tools from the table above, apart from photos.
+5. Web Push: subscribe a device, the hourly cron, the digest.
+6. Photos: upload with in-browser resizing, R2 storage, timeline display, and `get_photo`.
