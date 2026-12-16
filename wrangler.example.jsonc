@@ -1,0 +1,77 @@
+// Copy to wrangler.jsonc (gitignored) and replace every <...> value. docs/DEPLOY.md walks through it.
+// `npm run dev` copies this file when there is no wrangler.jsonc; local dev works with the
+// placeholders as they are.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Top level = production on workers.dev. `env.stg` = a staging copy.
+  // vars and bindings are not inherited by envs, so env.stg repeats them.
+  "name": "jungle-butler",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  // nodejs_compat: the MCP handler (agents/mcp/server) uses node:async_hooks.
+  // global_fetch_strictly_public: fetch() reaches only the public internet, which also lets the
+  // OAuth provider accept MCP clients that identify themselves with a metadata URL.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "binding": "ASSETS",
+    // SPA: unknown paths fall back to index.html.
+    // run_worker_first: true sends EVERY request (assets included) through the Worker, so the
+    // login check also covers the JS/CSS/shell. The Worker forwards non-/api requests to
+    // env.ASSETS, which still applies the SPA fallback.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  // LOGINS: the household members and their logins (public, not secrets). See docs/DEPLOY.md, "3. Logins".
+  "vars": {
+    "LOGINS": {
+      "alex": { "google": "<alex@example.com>", "github": "<alex github numeric id>" },
+      "sam": { "google": "<sam@example.com>" }
+    },
+    // Public URL of the MCP endpoint, the URL pasted into the AI client. OAuth tokens are bound to it.
+    "MCP_RESOURCE": "https://jungle-butler.<your-subdomain>.workers.dev/mcp"
+  },
+  // MCP OAuth clients, grants and tokens (workers-oauth-provider).
+  // `npx wrangler kv namespace create jungle-butler-oauth` prints the id.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<kv namespace id>" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // `npx wrangler d1 create jungle-butler` prints the database_id.
+      "database_name": "jungle-butler",
+      "database_id": "<d1 database id>",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // `npx wrangler r2 bucket create jungle-butler-photos`
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "jungle-butler-photos" }],
+  // Secrets (per env, not in this file): SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+  // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET. See docs/DEPLOY.md.
+  "env": {
+    "stg": {
+      // Served on https://jungle-butler-stg.<your-subdomain>.workers.dev
+      "name": "jungle-butler-stg",
+      "workers_dev": true,
+      // Only the registered OAuth origin; version preview URLs could not log in anyway.
+      "preview_urls": false,
+      "vars": {
+        "LOGINS": {
+          "alex": { "google": "<alex@example.com>", "github": "<alex github numeric id>" },
+          "sam": { "google": "<sam@example.com>" }
+        },
+        "MCP_RESOURCE": "https://jungle-butler-stg.<your-subdomain>.workers.dev/mcp"
+      },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<stg kv namespace id>" }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "jungle-butler-stg",
+          "database_id": "<stg d1 database id>",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "jungle-butler-stg-photos" }]
+    }
+  }
+}
