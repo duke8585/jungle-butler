@@ -1,12 +1,12 @@
 import { useState } from "react";
 import type { PlantResponse, TaskView } from "../../shared/api";
 import type { CareEvent, LocalDate, Plant as PlantModel } from "../../shared/model";
-import { Confirm } from "../components/Confirm";
 import { Header } from "../components/Header";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent } from "../lib/actions";
 import { api, errorText } from "../lib/api";
+import { useArmed } from "../lib/armed";
 import { ago, dueLabel, shortDate } from "../lib/format";
 import { useHome } from "../lib/home";
 import { afterLabel, kindIcon, kindLabel, triggerText } from "../lib/kinds";
@@ -29,15 +29,17 @@ function TaskRow({
   tasks,
   today,
   plant,
+  armed,
   onMore,
-  onRemove,
+  onRemoveTap,
 }: {
   view: TaskView;
   tasks: TaskView[];
   today: LocalDate;
   plant: PlantModel;
+  armed: boolean;
   onMore: () => void;
-  onRemove: () => Promise<void>;
+  onRemoveTap: () => void;
 }) {
   const { task, due } = view;
   return (
@@ -60,13 +62,14 @@ function TaskRow({
       <button type="button" className="more" aria-label={`More for ${kindLabel(task.kind)}: skip, snooze, note, edit`} onClick={onMore}>
         ⋯
       </button>
-      <Confirm
-        compact
-        label={`Remove ${kindLabel(task.kind)} task`}
-        prompt="Remove this task? Its history stays on the timeline."
-        confirmLabel="Remove"
-        onConfirm={onRemove}
-      />
+      <button
+        type="button"
+        className={armed ? "remove-x armed" : "remove-x"}
+        aria-label={armed ? `Tap again to remove ${kindLabel(task.kind)} task` : `Remove ${kindLabel(task.kind)} task`}
+        onClick={onRemoveTap}
+      >
+        {armed ? "Remove?" : "✕"}
+      </button>
     </li>
   );
 }
@@ -121,6 +124,7 @@ function Body({ data }: { data: PlantResponse }) {
   const room = home?.rooms.find((r) => r.room.id === plant.roomId)?.room.name;
   const [target, setTarget] = useState<TaskTarget | null>(null);
   const [noting, setNoting] = useState(false);
+  const { armed, tap } = useArmed<string>();
   const now = new Date();
 
   const restore = async () => {
@@ -191,17 +195,21 @@ function Body({ data }: { data: PlantResponse }) {
         <p className="muted">No care tasks yet. Add one to get reminders.</p>
       ) : (
         <ul className="rows">
-          {tasks.map((view) => (
-            <TaskRow
-              key={view.task.id}
-              view={view}
-              tasks={tasks}
-              today={today}
-              plant={plant}
-              onMore={() => setTarget({ plantId: plant.id, taskId: view.task.id, plantName: plant.name, kind: view.task.kind })}
-              onRemove={() => removeTask(view.task.id)}
-            />
-          ))}
+          {tasks.map((view) => {
+            const key = `task:${view.task.id}`;
+            return (
+              <TaskRow
+                key={view.task.id}
+                view={view}
+                tasks={tasks}
+                today={today}
+                plant={plant}
+                armed={armed === key}
+                onMore={() => setTarget({ plantId: plant.id, taskId: view.task.id, plantName: plant.name, kind: view.task.kind })}
+                onRemoveTap={() => tap(key) && void removeTask(view.task.id)}
+              />
+            );
+          })}
         </ul>
       )}
 
@@ -218,24 +226,29 @@ function Body({ data }: { data: PlantResponse }) {
         <p className="muted">Nothing logged yet.</p>
       ) : (
         <ul className="rows">
-          {timeline.map((e) => (
-            <li key={e.id} className="timeline-item">
-              <div className="timeline-main">
-                <strong>{eventTitle(e, tasks, today)}</strong>
-                {e.note && <span className="timeline-note">{e.note}</span>}
-                <span className="muted small">
-                  {e.by} · {ago(e.at, now)}
-                </span>
-              </div>
-              <Confirm
-                compact
-                label="Delete this timeline entry"
-                prompt="Permanently delete this entry? Due dates are recalculated without it."
-                confirmLabel="Delete"
-                onConfirm={() => removeEvent(e.id)}
-              />
-            </li>
-          ))}
+          {timeline.map((e) => {
+            const key = `event:${e.id}`;
+            const isArmed = armed === key;
+            return (
+              <li key={e.id} className="timeline-item">
+                <div className="timeline-main">
+                  <strong>{eventTitle(e, tasks, today)}</strong>
+                  {e.note && <span className="timeline-note">{e.note}</span>}
+                  <span className="muted small">
+                    {e.by} · {ago(e.at, now)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={isArmed ? "remove-x armed" : "remove-x"}
+                  aria-label={isArmed ? "Tap again to permanently delete this entry" : "Delete this timeline entry"}
+                  onClick={() => tap(key) && void removeEvent(e.id)}
+                >
+                  {isArmed ? "Delete?" : "✕"}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {target && (

@@ -1,27 +1,21 @@
 import { useState } from "react";
 
-/** A destructive action that asks once, in place, before it runs. `compact` shows a red "✕" (named by `label` for screen readers) instead of a labelled button. */
+/** A destructive action that asks once, in place, before it runs. */
 export function Confirm({
   label,
   prompt,
   confirmLabel,
   onConfirm,
-  compact,
 }: {
   label: string;
   prompt: string;
   confirmLabel: string;
   onConfirm: () => Promise<void> | void;
-  compact?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!asking)
-    return compact ? (
-      <button type="button" className="remove-x" aria-label={label} onClick={() => setAsking(true)}>
-        ✕
-      </button>
-    ) : (
+    return (
       <button type="button" className="ghost danger" onClick={() => setAsking(true)}>
         {label}
       </button>

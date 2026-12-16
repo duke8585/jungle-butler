@@ -1,12 +1,14 @@
 /**
- * Three plant-inspired journal tints (all light + dark aware, persisted in localStorage).
+ * Four plant-inspired journal tints, named consistently as `<Surface> & <Accent>`
+ * (first word = main background surface, second word = accent). All light + dark aware.
  */
 import { useEffect, useState } from "react";
 
 export const THEMES = [
-  { id: "beige", name: "Warm Beige", hint: "Linen & leaf", lightBg: "#f7f1e6", darkBg: "#1b2019", accent: "#3d6b45" },
-  { id: "green", name: "Sage Green", hint: "Foliage & moss", lightBg: "#ebf2e8", darkBg: "#131d16", accent: "#2c6438" },
-  { id: "brown", name: "Terracotta", hint: "Porous clay", lightBg: "#f3e9e0", darkBg: "#201915", accent: "#91472c" },
+  { id: "beige", name: "Linen & Leaf", hint: "Beige surface · green", lightBg: "#f7f1e6", darkBg: "#231f18" },
+  { id: "leaf", name: "Leaf & Linen", hint: "Olive surface · linen", lightBg: "#dce7d7", darkBg: "#1b2019" },
+  { id: "green", name: "Sage & Moss", hint: "Sage surface · moss", lightBg: "#ebf2e8", darkBg: "#131d16" },
+  { id: "brown", name: "Clay & Terracotta", hint: "Clay surface · terracotta", lightBg: "#f3e9e0", darkBg: "#201915" },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];

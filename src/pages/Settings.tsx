@@ -213,9 +213,9 @@ function Content({ home }: { home: HomeResponse }) {
           const active = theme === t.id;
           return (
             <button key={t.id} type="button" className={`theme-swatch${active ? " active" : ""}`} aria-pressed={active} onClick={() => setTheme(t.id)}>
-              <span className="swatch-dots" aria-hidden="true">
-                <span className="swatch-dot" style={{ background: t.lightBg }} />
-                <span className="swatch-dot" style={{ background: t.accent }} />
+              <span className="swatch-dots" data-swatch={t.id} aria-hidden="true">
+                <span className="swatch-dot surface" />
+                <span className="swatch-dot accent" />
               </span>
               <span className="theme-name">{t.name}</span>
               <span className="theme-hint">{t.hint}</span>
@@ -243,6 +243,14 @@ function Content({ home }: { home: HomeResponse }) {
         <form method="post" action="/logout">
           <button type="submit">Log out</button>
         </form>
+      </div>
+
+      <div className="section-head">
+        <h2>Notes</h2>
+      </div>
+      <div className="card muted small">
+        Tap <strong>✕</strong> twice to remove a task or timeline entry. Removing a task keeps its history on the timeline; deleting a timeline entry
+        recalculates due dates without it.
       </div>
     </>
   );
