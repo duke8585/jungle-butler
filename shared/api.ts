@@ -1,0 +1,37 @@
+/** Request bodies of the HTTP API. Shared so the app builds exactly what the Worker accepts. */
+import { z } from "zod";
+import { LocalDateSchema, PlantIdSchema, RoomIdSchema, SeasonOverrideSchema, TaskIdSchema, TriggerSchema } from "./model";
+
+const name = z.string().trim().min(1).max(100);
+/** Blank means no value: the form can send an emptied field as it is. */
+const optionalText = z
+  .string()
+  .trim()
+  .max(2000)
+  .transform((s) => s || null)
+  .nullable();
+
+const nonEmpty = <T extends z.ZodObject>(schema: T) => schema.refine((o) => Object.values(o).some((v) => v !== undefined), "Nothing to change");
+
+export const RoomCreateSchema = z.strictObject({ name, position: z.number().int().optional() });
+export const RoomPatchSchema = nonEmpty(RoomCreateSchema.partial());
+
+export const PlantCreateSchema = z.strictObject({ roomId: RoomIdSchema, name, species: optionalText.optional(), notes: optionalText.optional() });
+export const PlantPatchSchema = nonEmpty(PlantCreateSchema.partial().extend({ archived: z.boolean().optional() }));
+
+export const TaskCreateSchema = z.strictObject({
+  plantId: PlantIdSchema,
+  kind: name,
+  trigger: TriggerSchema,
+  activeUntil: LocalDateSchema.nullable().optional(),
+  seasonOverride: SeasonOverrideSchema.nullable().optional(),
+});
+export const TaskPatchSchema = nonEmpty(TaskCreateSchema.omit({ plantId: true }).partial().extend({ archived: z.boolean().optional() }));
+
+const note = optionalText.optional();
+export const EventCreateSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(["done", "skip"]), plantId: PlantIdSchema, taskId: TaskIdSchema, note }),
+  z.strictObject({ kind: z.literal("snooze"), plantId: PlantIdSchema, taskId: TaskIdSchema, snoozeUntil: LocalDateSchema, note }),
+  z.strictObject({ kind: z.literal("note"), plantId: PlantIdSchema, taskId: TaskIdSchema.optional(), note: z.string().trim().min(1).max(2000) }),
+]);
+export type EventCreate = z.infer<typeof EventCreateSchema>;

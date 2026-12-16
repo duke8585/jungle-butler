@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { User } from "../../shared/user";
 import { SESSION_COOKIE, signSession } from "../../worker/session";
 
@@ -41,3 +44,33 @@ export function fakeKV(): { kv: KVNamespace; data: Map<string, string> } {
 export const TEST_ORIGIN = "https://jungle-butler.example";
 /** Bindings index.ts needs on top of the app's: the OAuth store and the MCP resource URL. */
 export const oauthBindings = (): { OAUTH_KV: KVNamespace; MCP_RESOURCE: string } => ({ OAUTH_KV: fakeKV().kv, MCP_RESOURCE: `${TEST_ORIGIN}/mcp` });
+
+class FakeStatement {
+  constructor(
+    private readonly db: DatabaseSync,
+    readonly sql: string,
+    readonly params: SQLInputValue[] = [],
+  ) {}
+  bind(...params: SQLInputValue[]): FakeStatement {
+    return new FakeStatement(this.db, this.sql, params);
+  }
+  async all<T>(): Promise<{ results: T[] }> {
+    return { results: this.db.prepare(this.sql).all(...this.params) as T[] };
+  }
+  async run(): Promise<{ meta: { changes: number } }> {
+    const { changes } = this.db.prepare(this.sql).run(...this.params);
+    return { meta: { changes: Number(changes) } };
+  }
+}
+
+/** D1 is SQLite underneath, so node:sqlite runs the real migrations and the repo's SQL unchanged. Foreign keys are on, as in D1. */
+export function fakeD1(migrationsDir: string): { d1: D1Database; sqlite: DatabaseSync } {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  for (const f of readdirSync(migrationsDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()) {
+    sqlite.exec(readFileSync(join(migrationsDir, f), "utf8"));
+  }
+  return { d1: { prepare: (sql: string) => new FakeStatement(sqlite, sql) } as unknown as D1Database, sqlite };
+}

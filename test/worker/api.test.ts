@@ -1,0 +1,281 @@
+import { resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { User } from "../../shared/user";
+import { createApp } from "../../worker/app";
+import { authedRequest, fakeD1, TEST_LOGINS, TEST_SECRET } from "./fakes";
+
+let now: Date;
+let sqlite: DatabaseSync;
+let env: Record<string, unknown>;
+let app: ReturnType<typeof createApp>;
+
+/** December: winter, so a 7-day task is due 11 days after the last care. */
+const DEC_16 = "2026-12-16T09:00:00.000Z";
+
+beforeEach(() => {
+  const db = fakeD1(resolve(import.meta.dirname, "../../migrations"));
+  sqlite = db.sqlite;
+  sqlite.exec("UPDATE settings SET timezone = 'Europe/Berlin'");
+  env = { DB: db.d1, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
+  now = new Date(DEC_16);
+  app = createApp(() => now);
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: response bodies are asserted on, not typed
+type Json = any;
+
+async function api(method: string, path: string, body?: unknown, as: User | null = "alex"): Promise<{ status: number; json: Json }> {
+  const init: RequestInit = { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) };
+  const res = await app.fetch(await authedRequest(`https://jb.example/api${path}`, { ...init, as }), env as never);
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null };
+}
+
+const create = async (path: string, body: unknown): Promise<Json> => {
+  const res = await api("POST", path, body);
+  expect(res.status, JSON.stringify(res.json)).toBe(201);
+  return Object.values(res.json)[0];
+};
+
+const everyDays = (plantId: string, days: number, kind = "water") => create("/tasks", { plantId, kind, trigger: { type: "every_days", days } });
+
+/** A kitchen with a monstera that has a 7-day water task and a fertilize task every 3rd watering. */
+async function household() {
+  const room = await create("/rooms", { name: "Living room" });
+  const plant = await create("/plants", { roomId: room.id, name: "Monstera", species: "Monstera deliciosa" });
+  const water = await everyDays(plant.id, 7);
+  const fertilize = await create("/tasks", { plantId: plant.id, kind: "fertilize", trigger: { type: "every_nth", n: 3, ofTaskId: water.id } });
+  return { room, plant, water, fertilize };
+}
+
+const home = async () => (await api("GET", "/home")).json;
+const dueOf = async (plantId: string, taskId: string) => (await api("GET", `/plants/${plantId}`)).json.tasks.find((t: Json) => t.task.id === taskId).due;
+
+describe("session", () => {
+  it.each([
+    ["GET", "/home"],
+    ["POST", "/events"],
+    ["GET", "/plants/x"],
+  ])("%s %s needs a login", async (method, path) => {
+    expect((await api(method, path, method === "POST" ? {} : undefined, null)).status).toBe(401);
+  });
+});
+
+describe("GET /home", () => {
+  it("lists rooms by position with their plants, archived plants left out", async () => {
+    const hall = await create("/rooms", { name: "Hallway", position: 20 });
+    const kitchen = await create("/rooms", { name: "Kitchen", position: 10 });
+    await create("/rooms", { name: "Office", position: 30 });
+    const basil = await create("/plants", { roomId: kitchen.id, name: "Basil" });
+    const fern = await create("/plants", { roomId: hall.id, name: "Fern" });
+    await api("PATCH", `/plants/${fern.id}`, { archived: true });
+    await everyDays(basil.id, 3);
+
+    const { today, rooms } = await home();
+    expect(today).toBe("2026-12-16");
+    expect(rooms.map((r: Json) => [r.room.name, r.plants.map((p: Json) => p.plant.name)])).toEqual([
+      ["Kitchen", ["Basil"]],
+      ["Hallway", []],
+      ["Office", []],
+    ]);
+  });
+
+  it("reports a never-done task as due today", async () => {
+    const { water, fertilize } = await household();
+    const [{ plants }] = (await home()).rooms;
+    expect(plants[0].tasks).toEqual([
+      {
+        task: expect.objectContaining({ id: water.id, kind: "water", trigger: { type: "every_days", days: 7 } }),
+        due: { state: "due", on: "2026-12-16", overdueDays: 0 },
+      },
+      { task: expect.objectContaining({ id: fertilize.id }), due: { state: "after", remaining: 3, ofTaskId: water.id } },
+    ]);
+  });
+
+  it("uses the household timezone for today", async () => {
+    now = new Date("2026-06-01T23:30:00.000Z");
+    expect((await home()).today).toBe("2026-06-02");
+  });
+
+  it("leaves out archived tasks", async () => {
+    const { plant, water } = await household();
+    await api("PATCH", `/tasks/${water.id}`, { archived: true });
+    const tasks = (await api("GET", `/plants/${plant.id}`)).json.tasks;
+    expect(tasks.map((t: Json) => t.task.kind)).toEqual(["fertilize"]);
+  });
+});
+
+describe("events", () => {
+  it("a done event is recorded as the session user and moves the due date by the winter interval", async () => {
+    const { plant, water, fertilize } = await household();
+    const posted = await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" }, "sam");
+    expect(posted.status).toBe(201);
+    expect(posted.json.event).toMatchObject({ kind: "done", by: "sam", at: DEC_16, taskId: water.id });
+
+    const detail = (await api("GET", `/plants/${plant.id}`)).json;
+    expect(detail.timeline.map((e: Json) => [e.kind, e.by])).toEqual([["done", "sam"]]);
+    expect(detail.tasks[0].due).toEqual({ state: "due", on: "2026-12-27", overdueDays: 0 });
+    expect(detail.tasks[1]).toEqual({ task: expect.objectContaining({ id: fertilize.id }), due: { state: "after", remaining: 2, ofTaskId: water.id } });
+  });
+
+  it("refuses a body that names the user", async () => {
+    const { plant, water } = await household();
+    const res = await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done", by: "sam" });
+    expect(res.status).toBe(400);
+  });
+
+  it("a skip restarts the interval but does not count as a watering", async () => {
+    const { plant, water } = await household();
+    await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "skip", note: "still wet" });
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-27" });
+    expect((await api("GET", `/plants/${plant.id}`)).json.tasks[1].due).toMatchObject({ remaining: 3 });
+  });
+
+  it("a snooze pushes the due date, and must be in the future", async () => {
+    const { plant, water } = await household();
+    expect((await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "snooze", snoozeUntil: "2026-12-16" })).status).toBe(400);
+    expect((await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "snooze", snoozeUntil: "2026-12-19" })).status).toBe(201);
+    expect(await dueOf(plant.id, water.id)).toEqual({ state: "due", on: "2026-12-19", overdueDays: 0 });
+  });
+
+  it("a note belongs to the plant alone", async () => {
+    const { plant } = await household();
+    const res = await api("POST", "/events", { plantId: plant.id, kind: "note", note: "new leaf unfurling" });
+    expect(res.json.event).toMatchObject({ kind: "note", taskId: null, note: "new leaf unfurling" });
+  });
+
+  it.each([
+    ["a done without a task", (p: Json) => ({ plantId: p.plant.id, kind: "done" })],
+    ["a snooze without a date", (p: Json) => ({ plantId: p.plant.id, taskId: p.water.id, kind: "snooze" })],
+    ["a done carrying a snooze date", (p: Json) => ({ plantId: p.plant.id, taskId: p.water.id, kind: "done", snoozeUntil: "2026-12-30" })],
+    ["a note without text", (p: Json) => ({ plantId: p.plant.id, kind: "note" })],
+    ["an unknown kind", (p: Json) => ({ plantId: p.plant.id, taskId: p.water.id, kind: "water" })],
+    ["an unknown plant", (p: Json) => ({ plantId: "nope", taskId: p.water.id, kind: "done" })],
+  ])("rejects %s", async (_name, build) => {
+    const h = await household();
+    expect((await api("POST", "/events", build(h))).status).toBe(400);
+  });
+
+  it("rejects a task that belongs to another plant, or is archived", async () => {
+    const { room, plant, water } = await household();
+    const other = await create("/plants", { roomId: room.id, name: "Pothos" });
+    expect((await api("POST", "/events", { plantId: other.id, taskId: water.id, kind: "done" })).status).toBe(400);
+    await api("PATCH", `/tasks/${water.id}`, { archived: true });
+    expect((await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" })).status).toBe(409);
+  });
+
+  it("DELETE removes the event and the due date goes back", async () => {
+    const { plant, water } = await household();
+    const { json } = await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" });
+    expect((await api("DELETE", `/events/${json.event.id}`)).status).toBe(204);
+    expect(await dueOf(plant.id, water.id)).toEqual({ state: "due", on: "2026-12-16", overdueDays: 0 });
+    expect((await api("DELETE", `/events/${json.event.id}`)).status).toBe(404);
+  });
+});
+
+describe("GET /plants/:id", () => {
+  it("returns the timeline newest first, capped at 100", async () => {
+    const { plant } = await household();
+    for (let i = 0; i < 105; i++) {
+      now = new Date(Date.parse(DEC_16) + i * 60_000);
+      await api("POST", "/events", { plantId: plant.id, kind: "note", note: `n${i}` });
+    }
+    const { timeline } = (await api("GET", `/plants/${plant.id}`)).json;
+    expect(timeline).toHaveLength(100);
+    expect([timeline[0].note, timeline[99].note]).toEqual(["n104", "n5"]);
+  });
+
+  it("is 404 for an unknown plant", async () => {
+    expect((await api("GET", "/plants/nope")).status).toBe(404);
+  });
+});
+
+describe("every_nth fertilizing", () => {
+  it("is due once the third watering is done, and counting restarts after fertilizing", async () => {
+    const { plant, water, fertilize } = await household();
+    for (const day of [1, 2, 3]) {
+      now = new Date(Date.parse(DEC_16) + day * 86_400_000);
+      await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" });
+    }
+    expect(await dueOf(plant.id, fertilize.id)).toEqual({ state: "due", on: "2026-12-19", overdueDays: 0 });
+
+    await api("POST", "/events", { plantId: plant.id, taskId: fertilize.id, kind: "done" });
+    now = new Date(Date.parse(DEC_16) + 5 * 86_400_000);
+    await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" });
+    expect(await dueOf(plant.id, fertilize.id)).toEqual({ state: "after", remaining: 2, ofTaskId: water.id });
+  });
+});
+
+describe("rooms, plants and tasks", () => {
+  it("room names are unique", async () => {
+    await create("/rooms", { name: "Kitchen" });
+    expect((await api("POST", "/rooms", { name: "Kitchen" })).status).toBe(409);
+  });
+
+  it("a new room goes last, a PATCH renames and reorders", async () => {
+    const a = await create("/rooms", { name: "A" });
+    const b = await create("/rooms", { name: "B" });
+    expect(b.position).toBeGreaterThan(a.position);
+    const patched = await api("PATCH", `/rooms/${b.id}`, { name: "B2", position: 0 });
+    expect(patched.json.room).toMatchObject({ name: "B2", position: 0 });
+    expect((await home()).rooms.map((r: Json) => r.room.name)).toEqual(["B2", "A"]);
+  });
+
+  it("moves a plant to another room and archives and restores it", async () => {
+    const { plant } = await household();
+    const bath = await create("/rooms", { name: "Bathroom" });
+    expect((await api("PATCH", `/plants/${plant.id}`, { roomId: bath.id, notes: "  likes light " })).json.plant).toMatchObject({
+      roomId: bath.id,
+      notes: "likes light",
+    });
+    expect((await api("PATCH", `/plants/${plant.id}`, { archivedAt: "2020-01-01T00:00:00.000Z" })).status).toBe(400);
+    expect((await api("PATCH", `/plants/${plant.id}`, { archived: true })).json.plant.archivedAt).toBe(DEC_16);
+    expect((await home()).rooms.flatMap((r: Json) => r.plants)).toEqual([]);
+    expect((await api("PATCH", `/plants/${plant.id}`, { archived: false })).json.plant.archivedAt).toBeNull();
+    expect((await home()).rooms.flatMap((r: Json) => r.plants)).toHaveLength(1);
+  });
+
+  it("a blank species clears it", async () => {
+    const { plant } = await household();
+    expect((await api("PATCH", `/plants/${plant.id}`, { species: " " })).json.plant.species).toBeNull();
+  });
+
+  it("changes a task's trigger and its season override", async () => {
+    const { plant, water } = await household();
+    await api("POST", "/events", { plantId: plant.id, taskId: water.id, kind: "done" });
+    const res = await api("PATCH", `/tasks/${water.id}`, { trigger: { type: "every_days", days: 10 }, seasonOverride: { winter: 1 } });
+    expect(res.json.task).toMatchObject({ trigger: { type: "every_days", days: 10 }, seasonOverride: { winter: 1 } });
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-26" });
+  });
+
+  it.each([
+    ["POST", "/rooms", { name: " " }],
+    ["POST", "/plants", { roomId: "nope", name: "X" }],
+    ["POST", "/tasks", { plantId: "nope", kind: "water", trigger: { type: "every_days", days: 7 } }],
+  ])("%s %s rejects bad input", async (method, path, body) => {
+    expect((await api(method, path, body)).status).toBe(400);
+  });
+
+  it("rejects an unusable trigger", async () => {
+    const { room, plant, water } = await household();
+    const other = await create("/plants", { roomId: room.id, name: "Pothos" });
+    const bad = [
+      { type: "every_days", days: 0 },
+      { type: "every_days", days: 1.5 },
+      { type: "every_nth", n: 2 },
+      { type: "every_nth", n: 2, ofTaskId: "nope" },
+    ];
+    for (const trigger of bad) expect((await api("POST", "/tasks", { plantId: plant.id, kind: "x", trigger })).status).toBe(400);
+    expect((await api("POST", "/tasks", { plantId: other.id, kind: "x", trigger: { type: "every_nth", n: 2, ofTaskId: water.id } })).status).toBe(400);
+    expect((await api("PATCH", `/tasks/${water.id}`, { trigger: { type: "every_nth", n: 2, ofTaskId: water.id } })).status).toBe(400);
+  });
+
+  it("PATCH needs something to change and a known id", async () => {
+    const { room } = await household();
+    expect((await api("PATCH", `/rooms/${room.id}`, {})).status).toBe(400);
+    expect((await api("PATCH", "/rooms/nope", { name: "X" })).status).toBe(404);
+    expect((await api("PATCH", "/plants/nope", { name: "X" })).status).toBe(404);
+    expect((await api("PATCH", "/tasks/nope", { kind: "X" })).status).toBe(404);
+  });
+});

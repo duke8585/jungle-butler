@@ -1,0 +1,285 @@
+/**
+ * D1 access. Queries return parsed models (shared/model.ts), so a row that breaks the schema fails
+ * here rather than somewhere downstream. Authorization and cross-row rules live in the routes.
+ */
+import { z } from "zod";
+import type { EventCreate } from "../shared/api";
+import { isTimezone } from "../shared/date";
+import {
+  type CareEvent,
+  type EventId,
+  EventIdSchema,
+  type Instant,
+  InstantSchema,
+  LocalDateSchema,
+  type Plant,
+  type PlantId,
+  PlantIdSchema,
+  type Room,
+  type RoomId,
+  RoomIdSchema,
+  type SeasonOverride,
+  SeasonOverrideSchema,
+  type Settings,
+  type Task,
+  type TaskId,
+  TaskIdSchema,
+  type Trigger,
+  TriggerSchema,
+} from "../shared/model";
+import { type User, UserSchema } from "../shared/user";
+
+type Param = string | number | null;
+
+const RoomRow = z
+  .object({ id: RoomIdSchema, name: z.string(), position: z.number().int(), created_at: InstantSchema })
+  .transform((r): Room => ({ id: r.id, name: r.name, position: r.position, createdAt: r.created_at }));
+
+const PlantRow = z
+  .object({
+    id: PlantIdSchema,
+    room_id: RoomIdSchema,
+    name: z.string(),
+    species: z.string().nullable(),
+    notes: z.string().nullable(),
+    created_at: InstantSchema,
+    archived_at: InstantSchema.nullable(),
+  })
+  .transform(
+    (r): Plant => ({ id: r.id, roomId: r.room_id, name: r.name, species: r.species, notes: r.notes, createdAt: r.created_at, archivedAt: r.archived_at }),
+  );
+
+const TaskRow = z
+  .object({
+    id: TaskIdSchema,
+    plant_id: PlantIdSchema,
+    kind: z.string(),
+    trigger: z.enum(["every_days", "every_nth"]),
+    every_days: z.number().int().nullable(),
+    every_nth: z.number().int().nullable(),
+    of_task_id: TaskIdSchema.nullable(),
+    active_until: LocalDateSchema.nullable(),
+    season_factor_override: z
+      .string()
+      .nullable()
+      .transform((s) => (s === null ? null : SeasonOverrideSchema.parse(JSON.parse(s)))),
+    created_at: InstantSchema,
+    archived_at: InstantSchema.nullable(),
+  })
+  .transform(
+    (r): Task => ({
+      id: r.id,
+      plantId: r.plant_id,
+      kind: r.kind,
+      trigger: TriggerSchema.parse(
+        r.trigger === "every_days" ? { type: "every_days", days: r.every_days } : { type: "every_nth", n: r.every_nth, ofTaskId: r.of_task_id },
+      ),
+      activeUntil: r.active_until,
+      seasonOverride: r.season_factor_override,
+      createdAt: r.created_at,
+      archivedAt: r.archived_at,
+    }),
+  );
+
+const eventBase = { id: EventIdSchema, plant_id: PlantIdSchema, note: z.string().nullable(), by_user: UserSchema, at: InstantSchema };
+const EventRow = z
+  .discriminatedUnion("kind", [
+    z.object({ ...eventBase, kind: z.enum(["done", "skip"]), task_id: TaskIdSchema, snooze_until: z.null() }),
+    z.object({ ...eventBase, kind: z.literal("snooze"), task_id: TaskIdSchema, snooze_until: LocalDateSchema }),
+    z.object({ ...eventBase, kind: z.literal("note"), task_id: TaskIdSchema.nullable(), snooze_until: z.null() }),
+  ])
+  .transform((r): CareEvent => {
+    const base = { id: r.id, plantId: r.plant_id, note: r.note, by: r.by_user, at: r.at };
+    if (r.kind === "snooze") return { ...base, kind: r.kind, taskId: r.task_id, until: r.snooze_until };
+    if (r.kind === "note") return { ...base, kind: r.kind, taskId: r.task_id };
+    return { ...base, kind: r.kind, taskId: r.task_id };
+  });
+
+const SettingsRow = z
+  .object({ timezone: z.string().refine(isTimezone), winter_months: z.string(), factor_summer: z.number().positive(), factor_winter: z.number().positive() })
+  .transform(
+    (r): Settings => ({
+      timezone: r.timezone,
+      winterMonths: z.array(z.number().int().min(1).max(12)).parse(JSON.parse(r.winter_months)),
+      factors: { summer: r.factor_summer, winter: r.factor_winter },
+    }),
+  );
+
+async function rows<T>(db: D1Database, schema: z.ZodType<T, unknown>, sql: string, ...params: Param[]): Promise<T[]> {
+  const { results } = await db
+    .prepare(sql)
+    .bind(...params)
+    .all();
+  return z.array(schema).parse(results);
+}
+
+async function row<T>(db: D1Database, schema: z.ZodType<T, unknown>, sql: string, ...params: Param[]): Promise<T | null> {
+  return (await rows(db, schema, sql, ...params))[0] ?? null;
+}
+
+async function run(db: D1Database, sql: string, ...params: Param[]): Promise<boolean> {
+  const res = await db
+    .prepare(sql)
+    .bind(...params)
+    .run();
+  return res.meta.changes > 0;
+}
+
+/** UPDATE with only the given columns; `undefined` means "leave as is". Column names come from code, never from a client. */
+async function update(db: D1Database, table: "rooms" | "plants" | "tasks", id: string, columns: Record<string, Param | undefined>): Promise<boolean> {
+  const set = Object.entries(columns).filter((e): e is [string, Param] => e[1] !== undefined);
+  const sql = `UPDATE ${table} SET ${set.map(([c], i) => `${c} = ?${i + 1}`).join(", ")} WHERE id = ?${set.length + 1}`;
+  return run(db, sql, ...set.map(([, v]) => v), id);
+}
+
+export async function getSettings(db: D1Database): Promise<Settings> {
+  const settings = await row(db, SettingsRow, "SELECT timezone, winter_months, factor_summer, factor_winter FROM settings WHERE id = 1");
+  if (!settings) throw new Error("settings row missing: run the migrations");
+  return settings;
+}
+
+const ROOM = "id, name, position, created_at";
+const PLANT = "id, room_id, name, species, notes, created_at, archived_at";
+const TASK = "id, plant_id, kind, trigger, every_days, every_nth, of_task_id, active_until, season_factor_override, created_at, archived_at";
+const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
+
+export const listRooms = (db: D1Database) => rows(db, RoomRow, `SELECT ${ROOM} FROM rooms ORDER BY position, name`);
+export const getRoom = (db: D1Database, id: RoomId) => row(db, RoomRow, `SELECT ${ROOM} FROM rooms WHERE id = ?1`, id);
+
+export const listPlants = (db: D1Database) =>
+  rows(db, PlantRow, `SELECT ${PLANT} FROM plants WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, created_at`);
+export const getPlant = (db: D1Database, id: PlantId) => row(db, PlantRow, `SELECT ${PLANT} FROM plants WHERE id = ?1`, id);
+
+export const getTask = (db: D1Database, id: TaskId) => row(db, TaskRow, `SELECT ${TASK} FROM tasks WHERE id = ?1`, id);
+
+/** Tasks that still count: neither archived itself nor on an archived plant. */
+export const listActiveTasks = (db: D1Database, plantId?: PlantId) =>
+  rows(
+    db,
+    TaskRow,
+    `SELECT ${TASK.replace(/(\w+)/g, "t.$1")} FROM tasks t JOIN plants p ON p.id = t.plant_id
+     WHERE t.archived_at IS NULL AND p.archived_at IS NULL AND (?1 IS NULL OR t.plant_id = ?1) ORDER BY t.created_at, t.rowid`,
+    plantId ?? null,
+  );
+
+/** Everything that moves a due date: done, skip and snooze. Notes never do. */
+export const listCareEvents = (db: D1Database, plantId?: PlantId) =>
+  rows(db, EventRow, `SELECT ${EVENT} FROM events WHERE kind != 'note' AND (?1 IS NULL OR plant_id = ?1)`, plantId ?? null);
+
+export const timeline = (db: D1Database, plantId: PlantId, limit: number) =>
+  rows(db, EventRow, `SELECT ${EVENT} FROM events WHERE plant_id = ?1 ORDER BY at DESC, rowid DESC LIMIT ?2`, plantId, limit);
+
+export const getEvent = (db: D1Database, id: EventId) => row(db, EventRow, `SELECT ${EVENT} FROM events WHERE id = ?1`, id);
+
+export async function createRoom(db: D1Database, now: Instant, input: { name: string; position?: number }): Promise<Room> {
+  const id = crypto.randomUUID();
+  await run(
+    db,
+    `INSERT INTO rooms (id, name, position, created_at) VALUES (?1, ?2, COALESCE(?3, (SELECT COALESCE(MAX(position), 0) + 1 FROM rooms)), ?4)`,
+    id,
+    input.name,
+    input.position ?? null,
+    now,
+  );
+  return (await getRoom(db, id as RoomId))!;
+}
+
+export async function updateRoom(db: D1Database, id: RoomId, patch: { name?: string; position?: number }): Promise<Room | null> {
+  await update(db, "rooms", id, patch);
+  return getRoom(db, id);
+}
+
+export async function createPlant(
+  db: D1Database,
+  now: Instant,
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null },
+): Promise<Plant> {
+  const id = crypto.randomUUID();
+  await run(
+    db,
+    "INSERT INTO plants (id, room_id, name, species, notes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    id,
+    input.roomId,
+    input.name,
+    input.species ?? null,
+    input.notes ?? null,
+    now,
+  );
+  return (await getPlant(db, id as PlantId))!;
+}
+
+export async function updatePlant(
+  db: D1Database,
+  id: PlantId,
+  patch: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; archivedAt?: Instant | null },
+): Promise<Plant | null> {
+  await update(db, "plants", id, { room_id: patch.roomId, name: patch.name, species: patch.species, notes: patch.notes, archived_at: patch.archivedAt });
+  return getPlant(db, id);
+}
+
+const triggerColumns = (t: Trigger) =>
+  t.type === "every_days"
+    ? { trigger: t.type, every_days: t.days, every_nth: null, of_task_id: null }
+    : { trigger: t.type, every_days: null, every_nth: t.n, of_task_id: t.ofTaskId };
+
+const overrideColumn = (o: SeasonOverride | null | undefined) => (o === undefined ? undefined : o === null ? null : JSON.stringify(o));
+
+export async function createTask(
+  db: D1Database,
+  now: Instant,
+  input: { plantId: PlantId; kind: string; trigger: Trigger; activeUntil?: string | null; seasonOverride?: SeasonOverride | null },
+): Promise<Task> {
+  const id = crypto.randomUUID();
+  const t = triggerColumns(input.trigger);
+  await run(
+    db,
+    `INSERT INTO tasks (id, plant_id, kind, trigger, every_days, every_nth, of_task_id, active_until, season_factor_override, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    id,
+    input.plantId,
+    input.kind,
+    t.trigger,
+    t.every_days,
+    t.every_nth,
+    t.of_task_id,
+    input.activeUntil ?? null,
+    overrideColumn(input.seasonOverride) ?? null,
+    now,
+  );
+  return (await getTask(db, id as TaskId))!;
+}
+
+export async function updateTask(
+  db: D1Database,
+  id: TaskId,
+  patch: { kind?: string; trigger?: Trigger; activeUntil?: string | null; seasonOverride?: SeasonOverride | null; archivedAt?: Instant | null },
+): Promise<Task | null> {
+  await update(db, "tasks", id, {
+    kind: patch.kind,
+    ...(patch.trigger && triggerColumns(patch.trigger)),
+    active_until: patch.activeUntil,
+    season_factor_override: overrideColumn(patch.seasonOverride),
+    archived_at: patch.archivedAt,
+  });
+  return getTask(db, id);
+}
+
+/** `by` is the session user, never taken from the request. */
+export async function insertEvent(db: D1Database, now: Instant, by: User, input: EventCreate): Promise<CareEvent> {
+  const id = crypto.randomUUID();
+  await run(
+    db,
+    "INSERT INTO events (id, plant_id, task_id, kind, snooze_until, note, by_user, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    id,
+    input.plantId,
+    input.taskId ?? null,
+    input.kind,
+    input.kind === "snooze" ? input.snoozeUntil : null,
+    input.note ?? null,
+    by,
+    now,
+  );
+  return (await getEvent(db, id as EventId))!;
+}
+
+export const deleteEvent = (db: D1Database, id: EventId) => run(db, "DELETE FROM events WHERE id = ?1", id);
