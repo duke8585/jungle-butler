@@ -8,7 +8,7 @@ This page records the v1 decisions and why they were made.
 
 In v1:
 
-- Plants, each with any number of care tasks (water, fertilize, repot, treat pests, or any other kind).
+- Plants, each in a room, with any number of care tasks (water, fertilize, repot, treat pests, or any other kind).
 - A per-plant timeline of events: done, skip, snooze, and free-text notes with photos.
 - Due dates computed from the timeline, adjusted by a household season factor.
 - One Web Push digest per scheduled run, sent to every subscribed device in the household.
@@ -33,7 +33,8 @@ Anyone who wants their own jungle-butler deploys their own Worker. A hosted mult
 The timeline is the source of truth. Due dates are never stored; they are computed from the timeline every time someone asks.
 
 ```
-plants   (id, name, location, notes, created_at, archived_at)
+rooms    (id, name, position, created_at)
+plants   (id, room_id, name, species, notes, created_at, archived_at)
 tasks    (id, plant_id, kind, trigger, every_days, every_nth, of_task_id,
           active_until, season_factor_override, created_at, archived_at)
 events   (id, plant_id, task_id?, kind, snooze_until?, note?, by_user, at)
@@ -42,14 +43,18 @@ settings (single row: timezone, winter_months, season factors, digest schedule)
 push_subscriptions (endpoint, user, p256dh, auth, created_at, last_ok_at)
 ```
 
+### Rooms
+
+The household organizes plants by room: kitchen, bathroom, hallway, bedroom, living room, office. Rooms are rows in `rooms`, not code and not free text on the plant, so a household adds or renames a room without a deploy and a typo cannot split "Kitchen" in two. `position` orders the rooms in the app, and `name` is unique. Every plant belongs to exactly one room, and a room is never deleted in v1, so no plant is left without one.
+
 ### Tasks have a kind and a trigger
 
 `kind` is free text, so a household can add "mist" or "rotate" without a code change. `trigger` decides when the task is due and is one of two shapes:
 
-| trigger | fields | example |
-|---|---|---|
-| `every_days` | `every_days` | Water the monstera every 7 days. Repot every 730 days. |
-| `every_nth` | `every_nth`, `of_task_id` | Fertilize with every 3rd watering of task `t1`. |
+| trigger      | fields                    | example                                                |
+| ------------ | ------------------------- | ------------------------------------------------------ |
+| `every_days` | `every_days`              | Water the monstera every 7 days. Repot every 730 days. |
+| `every_nth`  | `every_nth`, `of_task_id` | Fertilize with every 3rd watering of task `t1`.        |
 
 `active_until` ends a task series, for example a pest treatment repeated every 7 days until the infestation is gone.
 
@@ -57,16 +62,18 @@ push_subscriptions (endpoint, user, p256dh, auth, created_at, last_ok_at)
 
 A `done`, `skip` or `snooze` event points at a task. A `note` event points only at the plant, because "new leaf unfurling" or "thrips under the leaves" is about the plant, not about a task. Photos attach to any event.
 
-| event | plant | task | kind | note | by_user |
-|---|---|---|---|---|---|
-| e1 | monstera | t1 | done | | sam |
-| e2 | monstera | | note | new leaf unfurling | alex |
-| e3 | calathea | t4 | done | sprayed spinosad, both sides | alex |
-| e4 | monstera | t1 | snooze | | alex |
+| event | plant    | task | kind   | note                         | by_user |
+| ----- | -------- | ---- | ------ | ---------------------------- | ------- |
+| e1    | monstera | t1   | done   |                              | sam     |
+| e2    | monstera |      | note   | new leaf unfurling           | alex    |
+| e3    | calathea | t4   | done   | sprayed spinosad, both sides | alex    |
+| e4    | monstera | t1   | snooze |                              | alex    |
 
 `by_user` comes from the login, never from the request body. Events are append-only. A mistake is fixed by deleting the event, not by editing state somewhere else.
 
 `skip` means "not needed this time". It restarts the interval like `done`, but it does not count as a watering for an `every_nth` task.
+
+Calendar dates are household-local `YYYY-MM-DD` strings. Event timestamps are UTC instants, and the Worker converts them to the household's timezone when it computes a due date. "Today" is computed once per request from `settings.timezone` and handed to the pure functions, which never read the clock.
 
 ### Due dates
 
@@ -84,6 +91,12 @@ nextDue(task, events, settings, today):
   every_nth:  due today once doneCount(of_task since lastDone(task)) >= task.every_nth
   return max(base, latestSnoozeUntil(task))
 ```
+
+`nextDue` returns one of three results instead of a nullable date: `due` (with the date and how many days overdue), `after` (an `every_nth` task that still needs `remaining` more waterings), or `inactive`. A `due` date can lie in the future. A few rules the pseudocode leaves out:
+
+- The season factor is taken at the date of the last care, so a due date does not move when the season changes afterwards. Watered on 30 March in winter, a 7-day task is due on 10 April, not 7 April.
+- A skip or done of an `every_nth` task itself restarts its count, the same way it restarts an `every_days` interval.
+- Only a snooze logged after the last done or skip counts. Deleting a mistaken event is how a snooze is undone.
 
 The season factor is a household setting (for example summer 1.0 and winter 1.5, with October to March as winter). The per-task override column exists so that a later version can let a fern ignore winter, without a migration.
 
@@ -112,30 +125,30 @@ The MCP server lives at `/mcp`, protected by `@cloudflare/workers-oauth-provider
 
 Planned tools:
 
-| tool | does |
-|---|---|
-| `list_plants` | Plants with their tasks and next due dates. |
-| `list_due` | Tasks due within a window, overdue first. |
+| tool             | does                                            |
+| ---------------- | ----------------------------------------------- |
+| `list_plants`    | Plants with their tasks and next due dates.     |
+| `list_due`       | Tasks due within a window, overdue first.       |
 | `plant_timeline` | A plant's events, newest first, with photo ids. |
-| `get_photo` | One photo as image content. |
-| `log_event` | Record done, skip, snooze or a note. |
-| `upsert_plant` | Create or edit a plant. |
-| `upsert_task` | Create or edit a task and its trigger. |
+| `get_photo`      | One photo as image content.                     |
+| `log_event`      | Record done, skip, snooze or a note.            |
+| `upsert_plant`   | Create or edit a plant.                         |
+| `upsert_task`    | Create or edit a task and its trigger.          |
 
 ## Stack
 
 The stack is the same as the author's other household Workers, so the setup, login and deploy steps carry over.
 
-| part | choice |
-|---|---|
-| Runtime | One Cloudflare Worker with static assets, `run_worker_first` so login guards the app shell too. |
-| API | Hono. |
-| App | React with Vite (`@cloudflare/vite-plugin`), installable as a PWA with a hand-written service worker. |
-| Data | D1 with plain SQL migrations. |
-| Photos | R2. |
-| MCP | `agents` (`createMcpHandler`) and `@modelcontextprotocol/server`, behind `@cloudflare/workers-oauth-provider` v1. |
-| Push | Web Push with VAPID, sent with Web Crypto from the Worker. |
-| Tests | Vitest, with the care logic tested as pure functions. |
+| part    | choice                                                                                                            |
+| ------- | ----------------------------------------------------------------------------------------------------------------- |
+| Runtime | One Cloudflare Worker with static assets, `run_worker_first` so login guards the app shell too.                   |
+| API     | Hono.                                                                                                             |
+| App     | React with Vite (`@cloudflare/vite-plugin`), installable as a PWA with a hand-written service worker.             |
+| Data    | D1 with plain SQL migrations.                                                                                     |
+| Photos  | R2.                                                                                                               |
+| MCP     | `agents` (`createMcpHandler`) and `@modelcontextprotocol/server`, behind `@cloudflare/workers-oauth-provider` v1. |
+| Push    | Web Push with VAPID, sent with Web Crypto from the Worker.                                                        |
+| Tests   | Vitest, with the care logic tested as pure functions.                                                             |
 
 Account-specific config (`wrangler.jsonc`, `.dev.vars`) is gitignored. `wrangler.example.jsonc` is the template, and real people's logins never go into tracked files.
 
@@ -144,7 +157,7 @@ Account-specific config (`wrangler.jsonc`, `.dev.vars`) is gitignored. `wrangler
 Each step ends in something that runs and is checked before the next one starts.
 
 1. Scaffold: the Worker, login with the allowlist, the PWA shell, an MCP endpoint with one read-only tool, and tests running.
-2. Schema and the care logic: migrations, `nextDue`, `seasonFactor`, and tests for both.
+2. Schema, the care logic and the HTTP API: migrations, `nextDue`, `seasonFactor`, tests for both, and the `/api` routes the app will call (home, plant, events, and create/edit of rooms, plants and tasks).
 3. App: the plant list with due chips, a plant page with its timeline, and done, skip, snooze and note actions.
 4. MCP tools from the table above, apart from photos.
 5. Web Push: subscribe a device, the hourly cron, the digest.

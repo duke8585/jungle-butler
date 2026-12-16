@@ -123,7 +123,7 @@ npm run db:migrate:remote   # production
 npm run db:migrate:stg      # staging
 ```
 
-There are no migrations yet, so these report nothing to apply. D1 records applied migrations by file name, so rerunning only applies new ones.
+`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
 
 ## 7. Deploy
 
