@@ -153,7 +153,7 @@ export function createApp(now: () => Date = () => new Date()) {
     const id = PlantIdSchema.parse(c.req.param("id"));
     const result = await generateIcon(c.env, id, "replace");
     if (result.status === "skipped") throw new ApiError(404, "plant_not_found");
-    if (result.status === "unavailable") throw new ApiError(503, "icon_unavailable", `No icon could be drawn (${result.reason})`);
+    if (result.status === "unavailable") throw new ApiError(503, "icon_unavailable", `Could not draw an icon right now (${result.reason}). Try again later.`);
     return c.json({ plant: found(await repo.getPlant(c.env.DB, id), "plant") });
   });
 
