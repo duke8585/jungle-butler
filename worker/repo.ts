@@ -42,11 +42,21 @@ const PlantRow = z
     name: z.string(),
     species: z.string().nullable(),
     notes: z.string().nullable(),
+    icon_key: z.string().nullable(),
     created_at: InstantSchema,
     archived_at: InstantSchema.nullable(),
   })
   .transform(
-    (r): Plant => ({ id: r.id, roomId: r.room_id, name: r.name, species: r.species, notes: r.notes, createdAt: r.created_at, archivedAt: r.archived_at }),
+    (r): Plant => ({
+      id: r.id,
+      roomId: r.room_id,
+      name: r.name,
+      species: r.species,
+      notes: r.notes,
+      iconKey: r.icon_key,
+      createdAt: r.created_at,
+      archivedAt: r.archived_at,
+    }),
   );
 
 const TaskRow = z
@@ -139,7 +149,7 @@ export async function getSettings(db: D1Database): Promise<Settings> {
 }
 
 const ROOM = "id, name, position, created_at";
-const PLANT = "id, room_id, name, species, notes, created_at, archived_at";
+const PLANT = "id, room_id, name, species, notes, icon_key, created_at, archived_at";
 const TASK = "id, plant_id, kind, trigger, every_days, every_nth, of_task_id, active_until, season_factor_override, created_at, archived_at";
 const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
 
@@ -226,6 +236,8 @@ export async function updatePlant(
   await update(db, "plants", id, { room_id: patch.roomId, name: patch.name, species: patch.species, notes: patch.notes, archived_at: patch.archivedAt });
   return getPlant(db, id);
 }
+
+export const setPlantIcon = (db: D1Database, id: PlantId, iconKey: string) => update(db, "plants", id, { icon_key: iconKey });
 
 const triggerColumns = (t: Trigger) =>
   t.type === "every_days"

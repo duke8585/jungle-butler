@@ -11,7 +11,16 @@ const today = "2026-12-16" as LocalDate; // a Wednesday
 const at = "2026-01-01T00:00:00.000Z" as Instant;
 
 const room: Room = { id: "r" as RoomId, name: "Kitchen", position: 1, createdAt: at };
-const plant = (name: string): Plant => ({ id: name as PlantId, roomId: room.id, name, species: null, notes: null, createdAt: at, archivedAt: null });
+const plant = (name: string): Plant => ({
+  id: name as PlantId,
+  roomId: room.id,
+  name,
+  species: null,
+  notes: null,
+  iconKey: null,
+  createdAt: at,
+  archivedAt: null,
+});
 const task = (id: string, plantId: string, kind = "water", trigger: Task["trigger"] = { type: "every_days", days: 7 }): Task => ({
   id: id as TaskId,
   plantId: plantId as PlantId,

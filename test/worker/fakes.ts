@@ -74,3 +74,23 @@ export function fakeD1(migrationsDir: string): { d1: D1Database; sqlite: Databas
   }
   return { d1: { prepare: (sql: string) => new FakeStatement(sqlite, sql) } as unknown as D1Database, sqlite };
 }
+
+export type StoredObject = { bytes: Uint8Array; contentType?: string };
+
+/** Just the R2 calls the Worker makes: put, get, delete. */
+export function fakeR2(): { r2: R2Bucket; objects: Map<string, StoredObject> } {
+  const objects = new Map<string, StoredObject>();
+  const r2 = {
+    put: async (key: string, value: ArrayBuffer | Uint8Array, opts?: { httpMetadata?: { contentType?: string } }) => {
+      objects.set(key, { bytes: new Uint8Array(value instanceof Uint8Array ? value : value.slice(0)), contentType: opts?.httpMetadata?.contentType });
+    },
+    get: async (key: string) => {
+      const o = objects.get(key);
+      return o ? { body: o.bytes, httpMetadata: { contentType: o.contentType } } : null;
+    },
+    delete: async (key: string) => {
+      objects.delete(key);
+    },
+  };
+  return { r2: r2 as unknown as R2Bucket, objects };
+}

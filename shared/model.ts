@@ -49,6 +49,8 @@ export type Plant = {
   name: string;
   species: string | null;
   notes: string | null;
+  /** R2 key of the generated icon, null until one exists. It changes with every new icon, so it doubles as the cache key. */
+  iconKey: string | null;
   createdAt: Instant;
   archivedAt: Instant | null;
 };

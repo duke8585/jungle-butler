@@ -3,11 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { User } from "../../shared/user";
 import { createApp } from "../../worker/app";
-import { authedRequest, fakeD1, TEST_LOGINS, TEST_SECRET } from "./fakes";
+import { authedRequest, fakeD1, fakeR2, type StoredObject, TEST_LOGINS, TEST_SECRET } from "./fakes";
 
 let now: Date;
 let sqlite: DatabaseSync;
 let env: Record<string, unknown>;
+let objects: Map<string, StoredObject>;
 let app: ReturnType<typeof createApp>;
 
 /** December: winter, so a 7-day task is due 11 days after the last care. */
@@ -17,7 +18,9 @@ beforeEach(() => {
   const db = fakeD1(resolve(import.meta.dirname, "../../migrations"));
   sqlite = db.sqlite;
   sqlite.exec("UPDATE settings SET timezone = 'Europe/Berlin'");
-  env = { DB: db.d1, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
+  const r2 = fakeR2();
+  objects = r2.objects;
+  env = { DB: db.d1, PHOTOS: r2.r2, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
   now = new Date(DEC_16);
   app = createApp(() => now);
 });
@@ -311,5 +314,31 @@ describe("rooms, plants and tasks", () => {
     expect((await api("PATCH", "/rooms/nope", { name: "X" })).status).toBe(404);
     expect((await api("PATCH", "/plants/nope", { name: "X" })).status).toBe(404);
     expect((await api("PATCH", "/tasks/nope", { kind: "X" })).status).toBe(404);
+  });
+});
+
+describe("GET /plants/:id/icon", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+  it("needs a login", async () => {
+    expect((await api("GET", "/plants/x/icon", undefined, null)).status).toBe(401);
+  });
+
+  it("is 404 while the plant has no icon, and for an unknown plant", async () => {
+    const { plant } = await household();
+    expect((await api("GET", `/plants/${plant.id}/icon`)).status).toBe(404);
+    expect((await api("GET", "/plants/nope/icon")).status).toBe(404);
+  });
+
+  it("serves the stored image with a long-lived cache header", async () => {
+    const { plant } = await household();
+    objects.set("icons/p/v1.jpg", { bytes: JPEG, contentType: "image/jpeg" });
+    sqlite.prepare("UPDATE plants SET icon_key = ? WHERE id = ?").run("icons/p/v1.jpg", plant.id);
+    const res = await app.fetch(await authedRequest(`https://jb.example/api/plants/${plant.id}/icon?v=icons/p/v1.jpg`), env as never);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("cache-control")).toContain("immutable");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
+    expect((await api("GET", `/plants/${plant.id}`)).json.plant.iconKey).toBe("icons/p/v1.jpg");
   });
 });

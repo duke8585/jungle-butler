@@ -29,7 +29,8 @@ import type { User } from "../shared/user";
 import { type AuthEnv, authRoutes, PUBLIC_PATHS, renewSession, sessionUser, unauthenticated } from "./auth";
 import * as repo from "./repo";
 
-export type Bindings = { ASSETS: Fetcher; DB: D1Database } & AuthEnv;
+/** AI is optional: without the binding (local dev, forks) plants simply keep their fallback avatar. */
+export type Bindings = { ASSETS: Fetcher; DB: D1Database; PHOTOS: R2Bucket; AI?: Ai } & AuthEnv;
 export type Env = { Bindings: Bindings; Variables: { user: User } };
 
 class ApiError extends Error {
@@ -137,6 +138,14 @@ export function createApp(now: () => Date = () => new Date()) {
       tasks: tasks.map((task) => ({ task, due: nextDue(task, events, settings, today) })),
       timeline: history,
     } satisfies PlantResponse);
+  });
+
+  app.get("/plants/:id/icon", async (c) => {
+    const plant = found(await repo.getPlant(c.env.DB, PlantIdSchema.parse(c.req.param("id"))), "plant");
+    const object = plant.iconKey ? await c.env.PHOTOS.get(plant.iconKey) : null;
+    if (!object) throw new ApiError(404, "icon_not_found");
+    // The URL carries the key as ?v=, so a new icon is a new URL and the old one may be cached for good.
+    return new Response(object.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
   });
 
   app.post("/events", async (c) => {

@@ -1,0 +1,1 @@
+ALTER TABLE plants ADD COLUMN icon_key TEXT;

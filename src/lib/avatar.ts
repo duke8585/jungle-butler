@@ -6,3 +6,6 @@ export function avatarHue(plantId: string): number {
   for (const ch of plantId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return HUES[hash % HUES.length]!;
 }
+
+/** The key is part of the URL so a new icon is a new address and browsers keep the old one forever. */
+export const iconUrl = (plantId: string, iconKey: string): string => `/api/plants/${encodeURIComponent(plantId)}/icon?v=${encodeURIComponent(iconKey)}`;
