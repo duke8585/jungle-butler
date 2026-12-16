@@ -1,0 +1,174 @@
+# Deploying jungle-butler to Cloudflare
+
+This guide takes a fresh Cloudflare account to a running deployment on workers.dev, with an optional staging copy. All commands run from the repository root.
+
+## 0. Prerequisites
+
+- A Cloudflare account. The Workers free plan is enough for D1, KV and workers.dev; R2 needs to be enabled once in the dashboard (it has a free tier, but asks for a payment method).
+- Node 22 or newer and npm. Wrangler comes with `npm ci`, so no global install is needed.
+- At least one login provider: a Google Cloud project or a GitHub account for the OAuth app.
+
+Try it locally first: `npm run dev` copies `wrangler.example.jsonc` and `.dev.vars.example`, and with `DEV_LOGIN=true` the login page offers one "log in as" button per household member, so local dev needs no OAuth app.
+
+`wrangler.jsonc` holds your account's ids and `LOGINS` and is gitignored. You create it from `wrangler.example.jsonc` in step 2. The top level of that file is production, `env.stg` is staging. Wrangler does not inherit vars or bindings into an env, so `env.stg` repeats all of them.
+
+Each deployment serves one household. Anyone who wants their own jungle-butler deploys their own Worker.
+
+## 1. Create the storage
+
+```sh
+npm ci
+npx wrangler login
+
+npx wrangler d1 create jungle-butler                 # prints the database_id
+npx wrangler r2 bucket create jungle-butler-photos
+npx wrangler kv namespace create jungle-butler-oauth  # prints the KV id
+```
+
+R2 must be enabled on the account once (dashboard, R2) before the bucket can be created. The D1 database and the photo bucket are not used by the scaffold yet, but the Worker config binds them, so they must exist before the first deploy.
+
+For staging, create a second set:
+
+```sh
+npx wrangler d1 create jungle-butler-stg
+npx wrangler r2 bucket create jungle-butler-stg-photos
+npx wrangler kv namespace create jungle-butler-stg-oauth
+```
+
+## 2. Fill in wrangler.jsonc
+
+```sh
+cp wrangler.example.jsonc wrangler.jsonc
+```
+
+Replace every `<...>` value:
+
+| key                           | value                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `vars.LOGINS`                 | the household members, see step 3                                                                    |
+| `vars.MCP_RESOURCE`           | `https://jungle-butler.<your-subdomain>.workers.dev/mcp`. MCP tokens are bound to this exact URL     |
+| `kv_namespaces[0].id`         | the KV id from step 1                                                                                |
+| `d1_databases[0].database_id` | the D1 id from step 1                                                                                |
+| `r2_buckets[0].bucket_name`   | the bucket name, if you chose another one                                                            |
+| `env.stg.*`                   | the same for staging; `MCP_RESOURCE` is `https://jungle-butler-stg.<your-subdomain>.workers.dev/mcp` |
+
+Your workers.dev subdomain is shown in the dashboard under Workers & Pages.
+
+Keep `compatibility_flags` as they are. `nodejs_compat` is needed by the MCP handler, and `global_fetch_strictly_public` keeps the Worker's `fetch()` on the public internet.
+
+## 3. Logins
+
+The `LOGINS` var in `wrangler.jsonc` lists the household members and how each logs in, per environment, with one entry per person. The keys are the user ids: lowercase letters, digits and `-`, starting with a letter, up to 32 characters. They are stored on timeline events later, so pick them before you have data.
+
+```jsonc
+"LOGINS": {
+  "alex": { "google": "alex@example.com", "github": "1234567" },
+  "sam": { "google": "sam@example.com" }
+}
+```
+
+- `google` is an email address. It compares lowercased, with Google's legacy alias domain for gmail treated as `gmail.com` and dots in gmail local parts ignored.
+- `github` is the numeric user id as a string, not the login (logins can be renamed). A rejected GitHub login shows "GitHub user <login> (id <n>) is not allowed", which is a quick way to find the id.
+- Either login may be left out. An invalid user id or an unknown field invalidates all of `LOGINS`: nobody can log in, and existing sessions and MCP connections stop working. A malformed key or the same login under two people turns that provider off.
+- These are plain vars, not secrets. Removing someone from `LOGINS` ends their sessions and their MCP connections on the next request.
+
+## 4. OAuth apps
+
+Login needs at least one provider. The redirect URI is built from the request origin: `https://<host>/auth/google/callback` and `https://<host>/auth/github/callback`.
+
+**Google.** In Google Cloud Console, configure the OAuth consent screen, then create an OAuth client ID of type "Web application". Add an authorized redirect URI for every environment:
+
+```
+https://jungle-butler.<your-subdomain>.workers.dev/auth/google/callback
+https://jungle-butler-stg.<your-subdomain>.workers.dev/auth/google/callback
+```
+
+The app asks for the scopes `openid email` and requires a verified email. It uses the Google answer once to learn who is logging in and keeps no Google token, so the consent screen's publishing status ("Testing" or "In production") does not shorten sessions. In "Testing", only the listed test users can log in.
+
+**GitHub.** In GitHub, Settings, Developer settings, OAuth Apps, create a new OAuth App with:
+
+- Homepage URL: `https://jungle-butler.<your-subdomain>.workers.dev`
+- Authorization callback URL: `https://jungle-butler.<your-subdomain>.workers.dev/auth/github/callback`
+
+A GitHub OAuth App has a single callback URL, so create a second app for staging with `https://jungle-butler-stg.<your-subdomain>.workers.dev/auth/github/callback`. The app asks for the `read:user` scope and uses the token once to read the numeric user id.
+
+## 5. Secrets
+
+Secrets are set per environment and never live in the repository.
+
+| secret                                     | needed           | what                                                                            |
+| ------------------------------------------ | ---------------- | ------------------------------------------------------------------------------- |
+| `SESSION_SECRET`                           | yes              | HMAC key for the session and OAuth state cookies. Rotating it logs everyone out |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for Google login | from step 4                                                                     |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | for GitHub login | from step 4                                                                     |
+
+Production:
+
+```sh
+openssl rand -base64 32 | tr -d '\n' | npx wrangler secret put SESSION_SECRET -c wrangler.jsonc
+npx wrangler secret put GOOGLE_CLIENT_ID -c wrangler.jsonc
+npx wrangler secret put GOOGLE_CLIENT_SECRET -c wrangler.jsonc
+npx wrangler secret put GITHUB_CLIENT_ID -c wrangler.jsonc
+npx wrangler secret put GITHUB_CLIENT_SECRET -c wrangler.jsonc
+```
+
+`wrangler secret put` prompts for the value, or reads it from stdin (`< file`).
+
+Staging: the same commands with `--env stg`, e.g. `npx wrangler secret put GOOGLE_CLIENT_ID --env stg -c wrangler.jsonc`.
+
+## 6. Migrations
+
+```sh
+npm run db:migrate:remote   # production
+npm run db:migrate:stg      # staging
+```
+
+There are no migrations yet, so these report nothing to apply. D1 records applied migrations by file name, so rerunning only applies new ones.
+
+## 7. Deploy
+
+```sh
+npm run deploy              # production
+npm run deploy:stg          # staging
+```
+
+The Vite build picks the environment (`CLOUDFLARE_ENV=stg` for staging) and writes the resolved config to `.wrangler/deploy/config.json`, which `wrangler deploy` then uses. The `db:*` scripts pass `-c wrangler.jsonc` and do not depend on a build.
+
+Check it: open the site and log in; the page says who you are. Without a session, `/api/*` answers 401, page loads redirect to `/login`, and only the manifest and icons are public.
+
+## 8. Connect an AI client over MCP
+
+The Worker is its own OAuth authorization server for `/mcp` (dynamic client registration, so no client id or secret to copy).
+
+- **claude.ai**: Settings, Connectors, Add custom connector, URL `https://jungle-butler.<your-subdomain>.workers.dev/mcp`.
+- **Claude Code**: `claude mcp add --transport http jungle-butler https://jungle-butler.<your-subdomain>.workers.dev/mcp`, then `/mcp` in a session to log in.
+
+The browser opens `/authorize`, goes through the normal login if needed, and shows "<client> wants to read and edit your jungle-butler plants as <user>". The connection acts as the person who approved. To connect as another member, log in as them first. Access tokens last 1 hour, refresh tokens 30 days. There is no revoke UI; deleting the keys in the `OAUTH_KV` namespace cuts every connection off.
+
+The scaffold has one read-only tool, `whoami`, which returns the user you act as and the household's member ids.
+
+Check the endpoint:
+
+```sh
+curl -s https://jungle-butler.<your-subdomain>.workers.dev/.well-known/oauth-protected-resource/mcp   # shows MCP_RESOURCE
+curl -si -X POST https://jungle-butler.<your-subdomain>.workers.dev/mcp                               # 401 with WWW-Authenticate
+```
+
+## 9. Install on a phone
+
+- **iOS**: in Safari, Share, Add to Home Screen. Adding it carries over the Safari login; if it opens on the login page, log in once inside the app. The session then lasts as long as the app is opened at least every 90 days.
+- **Android**: Chrome menu, Add to Home screen.
+
+## Updating a deployment
+
+```sh
+git pull
+npm ci
+npm test
+npm run db:migrate:stg && npm run deploy:stg    # try staging first
+npm run db:migrate:remote && npm run deploy     # then production
+```
+
+Always apply migrations before deploying the Worker that needs them. Before a risky migration, note a D1 restore point with `npx wrangler d1 time-travel info <database> -c wrangler.jsonc`.
+
+Clients update themselves: the service worker fetches the new build and the next page load uses it.
