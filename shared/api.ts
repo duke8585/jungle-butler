@@ -16,7 +16,12 @@ import {
 } from "./model";
 
 export type TaskView = { task: Task; due: Due };
-export type HomeResponse = { today: LocalDate; rooms: { room: Room; plants: { plant: Plant; tasks: TaskView[] }[] }[] };
+export type HomeResponse = {
+  today: LocalDate;
+  rooms: { room: Room; plants: { plant: Plant; tasks: TaskView[] }[] }[];
+  /** The newest notes of the household, newest first, each with the plant it is about. */
+  recentNotes: { event: CareEvent; plant: Plant }[];
+};
 export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[] };
 
 const name = z.string().trim().min(1).max(100);

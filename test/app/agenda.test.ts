@@ -32,6 +32,7 @@ const due = (on: string, overdueDays = 0): Due => ({ state: "due", on: on as Loc
 type Spec = [plant: string, room: string, tasks: TaskView[]];
 const home = (rooms: Room[], specs: Spec[]): HomeResponse => ({
   today,
+  recentNotes: [],
   rooms: rooms.map((r) => ({
     room: r,
     plants: specs.filter(([, roomId]) => roomId === r.id).map(([p, roomId, tasks]) => ({ plant: plant(p, roomId), tasks })),

@@ -169,6 +169,16 @@ export const listCareEvents = (db: D1Database, plantId?: PlantId) =>
 export const timeline = (db: D1Database, plantId: PlantId, limit: number) =>
   rows(db, EventRow, `SELECT ${EVENT} FROM events WHERE plant_id = ?1 ORDER BY at DESC, rowid DESC LIMIT ?2`, plantId, limit);
 
+/** The newest notes about plants that are still active. */
+export const recentNotes = (db: D1Database, limit: number) =>
+  rows(
+    db,
+    EventRow,
+    `SELECT ${EVENT.replace(/(\w+)/g, "e.$1")} FROM events e JOIN plants p ON p.id = e.plant_id
+     WHERE e.kind = 'note' AND p.archived_at IS NULL ORDER BY e.at DESC, e.rowid DESC LIMIT ?1`,
+    limit,
+  );
+
 export const getEvent = (db: D1Database, id: EventId) => row(db, EventRow, `SELECT ${EVENT} FROM events WHERE id = ?1`, id);
 
 export async function createRoom(db: D1Database, now: Instant, input: { name: string; position?: number }): Promise<Room> {

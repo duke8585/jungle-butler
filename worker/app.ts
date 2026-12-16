@@ -54,6 +54,7 @@ const found = <T>(value: T | null, what: string): T => {
 };
 
 const HISTORY_LIMIT = 100;
+const JOURNAL_NOTES = 3;
 
 /** A task of another plant (or itself) cannot be the thing an every_nth task counts. */
 async function checkTrigger(db: D1Database, plantId: PlantId, selfId: string | null, trigger: Trigger | undefined): Promise<void> {
@@ -94,12 +95,13 @@ export function createApp(now: () => Date = () => new Date()) {
 
   app.get("/home", async (c) => {
     const db = c.env.DB;
-    const [{ settings, today }, rooms, plants, tasks, events] = await Promise.all([
+    const [{ settings, today }, rooms, plants, tasks, events, notes] = await Promise.all([
       clock(db),
       repo.listRooms(db),
       repo.listPlants(db),
       repo.listActiveTasks(db),
       repo.listCareEvents(db),
+      repo.recentNotes(db, JOURNAL_NOTES),
     ]);
     return c.json({
       today,
@@ -112,6 +114,10 @@ export function createApp(now: () => Date = () => new Date()) {
             tasks: tasks.filter((t) => t.plantId === plant.id).map((task) => ({ task, due: nextDue(task, events, settings, today) })),
           })),
       })),
+      recentNotes: notes.flatMap((event) => {
+        const plant = plants.find((p) => p.id === event.plantId);
+        return plant ? [{ event, plant }] : [];
+      }),
     } satisfies HomeResponse);
   });
 

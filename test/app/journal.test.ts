@@ -27,6 +27,7 @@ const view = (t: Task, d: Due): TaskView => ({ task: t, due: d });
 
 const home = (plants: Record<string, TaskView[]>): HomeResponse => ({
   today,
+  recentNotes: [],
   rooms: [{ room, plants: Object.entries(plants).map(([name, tasks]) => ({ plant: plant(name), tasks })) }],
 });
 

@@ -62,6 +62,40 @@ describe("session", () => {
   });
 });
 
+describe("GET /home recentNotes", () => {
+  const addNote = async (plantId: string, note: string, minute: number, as: User = "alex") => {
+    now = new Date(Date.parse(DEC_16) + minute * 60_000);
+    const res = await api("POST", "/events", { kind: "note", plantId, note }, as);
+    expect(res.status).toBe(201);
+  };
+
+  it("lists the newest three notes of the household newest first, each with its plant", async () => {
+    const { plant, water } = await household();
+    const basil = await create("/plants", { roomId: plant.roomId, name: "Basil" });
+    await addNote(plant.id, "first", 1);
+    await addNote(basil.id, "second", 2, "sam");
+    await addNote(plant.id, "third", 3);
+    await addNote(basil.id, "fourth", 4);
+    now = new Date(Date.parse(DEC_16) + 5 * 60_000);
+    await api("POST", "/events", { kind: "done", plantId: plant.id, taskId: water.id });
+
+    const { recentNotes } = await home();
+    expect(recentNotes.map((n: Json) => [n.event.note, n.event.by, n.plant.name])).toEqual([
+      ["fourth", "alex", "Basil"],
+      ["third", "alex", "Monstera"],
+      ["second", "sam", "Basil"],
+    ]);
+  });
+
+  it("is empty without notes and leaves out notes of archived plants", async () => {
+    const { plant } = await household();
+    expect((await home()).recentNotes).toEqual([]);
+    await addNote(plant.id, "hello", 1);
+    await api("PATCH", `/plants/${plant.id}`, { archived: true });
+    expect((await home()).recentNotes).toEqual([]);
+  });
+});
+
 describe("GET /home", () => {
   it("lists rooms by position with their plants, archived plants left out", async () => {
     const hall = await create("/rooms", { name: "Hallway", position: 20 });

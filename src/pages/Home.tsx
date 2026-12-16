@@ -4,7 +4,7 @@ import type { LocalDate } from "../../shared/model";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
-import { dueLabel, longDate } from "../lib/format";
+import { ago, dueLabel, longDate } from "../lib/format";
 import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
 import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
 import { useResource } from "../lib/resource";
@@ -67,6 +67,29 @@ function ComingUp({ rows, today }: { rows: ComingRow[]; today: LocalDate }) {
   );
 }
 
+function Notes({ home }: { home: HomeResponse }) {
+  const now = new Date();
+  const roomName = (id: string) => home.rooms.find((r) => r.room.id === id)?.room.name;
+  return (
+    <>
+      <h2 className="journal-h">From the journal</h2>
+      <ul className="notes">
+        {home.recentNotes.map(({ event, plant }) => (
+          <li key={event.id}>
+            <Link href={plantHref(plant.id)} className="note-card">
+              <span className="note-meta">{[plant.name, roomName(plant.roomId)].filter(Boolean).join(" · ")}</span>
+              <span className="note-quote">“{event.note}”</span>
+              <span className="note-meta">
+                {event.by} · {ago(event.at, now)}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Journal({ home }: { home: HomeResponse }) {
   const inFlight = useInFlight();
   const [target, setTarget] = useState<TaskTarget | null>(null);
@@ -99,6 +122,7 @@ function Journal({ home }: { home: HomeResponse }) {
         </ul>
       )}
       {journal.coming.length > 0 && <ComingUp rows={journal.coming} today={home.today} />}
+      {home.recentNotes.length > 0 && <Notes home={home} />}
       {target && <TaskSheet target={target} today={home.today} onClose={() => setTarget(null)} />}
     </>
   );
