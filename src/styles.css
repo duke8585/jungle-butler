@@ -202,27 +202,27 @@ button:disabled {
   cursor: default;
 }
 
-button.primary {
+.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
 }
 
-button.ghost,
+.ghost,
 button.icon {
   background: none;
   border-color: transparent;
   color: var(--accent);
 }
 
-button.danger {
+.danger {
   color: var(--err);
   border-color: var(--err);
   background: none;
 }
 
-button.ghost.danger {
+.ghost.danger {
   border-color: transparent;
 }
 
@@ -248,6 +248,37 @@ button.tick {
 }
 
 button.more {
+  color: var(--muted);
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+a.btn.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+fieldset.choices {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.choices legend {
+  padding: 0;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Room, RoomId } from "../../shared/model";
 import { ago, dueLabel } from "../../src/lib/format";
-import { afterLabel, kindIcon } from "../../src/lib/kinds";
+import { afterLabel, kindIcon, triggerText } from "../../src/lib/kinds";
 import { moveRoom } from "../../src/lib/rooms";
 
 const d = (s: string) => s as never;
@@ -32,6 +32,16 @@ describe("kinds", () => {
     expect(afterLabel("water", 1)).toBe("with next watering");
     expect(afterLabel("mist", 3)).toBe("after 3 mists");
     expect(afterLabel("repot", 1)).toBe("with next repotting");
+  });
+});
+
+describe("triggerText", () => {
+  it("says how a task repeats", () => {
+    expect(triggerText({ type: "every_days", days: 7 }, "")).toBe("Every 7 days");
+    expect(triggerText({ type: "every_days", days: 1 }, "")).toBe("Every day");
+    expect(triggerText({ type: "every_nth", n: 3, ofTaskId: "w" as never }, "water")).toBe("Every 3rd watering");
+    expect(triggerText({ type: "every_nth", n: 12, ofTaskId: "w" as never }, "water")).toBe("Every 12th watering");
+    expect(triggerText({ type: "every_nth", n: 1, ofTaskId: "w" as never }, "water")).toBe("Every watering");
   });
 });
 

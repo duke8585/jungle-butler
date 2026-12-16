@@ -1,3 +1,5 @@
+import type { Trigger } from "../../shared/model";
+
 /** Task kinds are free text. These are the ones the app knows how to dress; any other kind gets the default. */
 type KindInfo = { icon: string; label: string /** What one completed task is called when another task counts it: "after 2 waterings". */; noun: string };
 
@@ -16,12 +18,24 @@ export const kindIcon = (kind: string): string => KNOWN.get(normalize(kind))?.ic
 
 export const kindLabel = (kind: string): string => KNOWN.get(normalize(kind))?.label ?? kind;
 
+const kindNoun = (kind: string): string => KNOWN.get(normalize(kind))?.noun ?? kind;
+
 /** `count` of the kind's noun: "1 watering", "2 waterings". */
-export const kindCount = (kind: string, count: number): string => {
-  const noun = KNOWN.get(normalize(kind))?.noun ?? kind;
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-};
+const kindCount = (kind: string, count: number): string => `${count} ${kindNoun(kind)}${count === 1 ? "" : "s"}`;
 
 /** "with next watering" when one is left, otherwise "after 2 waterings". */
 export const afterLabel = (ofKind: string, remaining: number): string =>
-  remaining === 1 ? `with next ${KNOWN.get(normalize(ofKind))?.noun ?? ofKind}` : `after ${kindCount(ofKind, remaining)}`;
+  remaining === 1 ? `with next ${kindNoun(ofKind)}` : `after ${kindCount(ofKind, remaining)}`;
+
+const ordinal = (n: number): string => {
+  const rest = n % 100;
+  const suffix = rest >= 11 && rest <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] || "th";
+  return `${n}${suffix}`;
+};
+
+/** How a task repeats, in words: "Every 7 days", "Every 3rd watering". `ofKind` is the kind of the task an every_nth task counts. */
+export function triggerText(trigger: Trigger, ofKind: string): string {
+  if (trigger.type === "every_days") return trigger.days === 1 ? "Every day" : `Every ${trigger.days} days`;
+  const noun = kindNoun(ofKind);
+  return trigger.n === 1 ? `Every ${noun}` : `Every ${ordinal(trigger.n)} ${noun}`;
+}

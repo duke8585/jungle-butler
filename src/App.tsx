@@ -1,19 +1,40 @@
 import { Toaster } from "./components/Toaster";
 import { Link, matchRoute, usePath } from "./lib/router";
 import { Home } from "./pages/Home";
+import { PlantPage } from "./pages/Plant";
+import { PlantEditPage, PlantNewPage } from "./pages/PlantForm";
+import { TaskFormPage } from "./pages/TaskForm";
 
-export function App() {
+function Page() {
   const route = matchRoute(usePath());
-  return (
-    <>
-      {route.name === "home" && <Home />}
-      {route.name === "notFound" && (
+  switch (route.name) {
+    case "home":
+      return <Home />;
+    case "plantNew":
+      return <PlantNewPage roomId={route.roomId} />;
+    case "plant":
+      return <PlantPage id={route.id} />;
+    case "plantEdit":
+      return <PlantEditPage id={route.id} />;
+    case "taskNew":
+      return <TaskFormPage plantId={route.plantId} />;
+    case "taskEdit":
+      return <TaskFormPage plantId={route.plantId} taskId={route.taskId} />;
+    case "notFound":
+      return (
         <main className="page">
           <p>
             Nothing here. <Link href="/">Back to the agenda</Link>
           </p>
         </main>
-      )}
+      );
+  }
+}
+
+export function App() {
+  return (
+    <>
+      <Page />
       <Toaster />
     </>
   );
