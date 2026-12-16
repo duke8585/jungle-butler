@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { type HomeResponse, RoomCreateSchema, RoomPatchSchema } from "../../shared/api";
 import type { Room } from "../../shared/model";
 import { Header } from "../components/Header";
+import { PlantAvatar } from "../components/PlantAvatar";
 import { api, errorText } from "../lib/api";
 import { refreshAll, useResource } from "../lib/resource";
 import { moveRoom } from "../lib/rooms";
@@ -150,6 +151,7 @@ function Content({ home }: { home: HomeResponse }) {
               {plants.map(({ plant, tasks }) => (
                 <li key={plant.id}>
                   <Link href={plantHref(plant.id)} className="plain-link">
+                    <PlantAvatar plant={plant} kind={tasks[0]?.task.kind ?? null} size="sm" />
                     <span className="grow">{plant.name}</span>
                     {tasks.length === 0 && <span className="muted small">no tasks</span>}
                   </Link>

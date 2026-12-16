@@ -3,6 +3,7 @@ import type { PlantResponse, TaskView } from "../../shared/api";
 import type { CareEvent, LocalDate, Plant as PlantModel } from "../../shared/model";
 import { Confirm } from "../components/Confirm";
 import { Header } from "../components/Header";
+import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent } from "../lib/actions";
 import { api, errorText } from "../lib/api";
@@ -120,17 +121,20 @@ function Body({ data }: { data: PlantResponse }) {
 
   return (
     <>
-      <div className="card">
-        <div className="muted">{[room, plant.species].filter(Boolean).join(" · ")}</div>
-        {plant.notes && <p className="timeline-note">{plant.notes}</p>}
-        {plant.archivedAt && (
-          <div className="row-actions">
-            <span className="muted">This plant is archived and hidden from the agenda.</span>
-            <button type="button" onClick={restore}>
-              Restore plant
-            </button>
-          </div>
-        )}
+      <div className="card plant-hero">
+        <PlantAvatar plant={plant} kind={tasks[0]?.task.kind ?? null} size="xl" />
+        <div className="hero-text">
+          <div className="muted">{[room, plant.species].filter(Boolean).join(" · ")}</div>
+          {plant.notes && <p className="timeline-note">{plant.notes}</p>}
+          {plant.archivedAt && (
+            <div className="row-actions">
+              <span className="muted">This plant is archived and hidden from the agenda.</span>
+              <button type="button" onClick={restore}>
+                Restore plant
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="section-head">
@@ -171,19 +175,20 @@ function Body({ data }: { data: PlantResponse }) {
         <ul className="rows">
           {timeline.map((e) => (
             <li key={e.id} className="timeline-item">
-              <strong>{eventTitle(e, tasks, today)}</strong>
-              {e.note && <span className="timeline-note">{e.note}</span>}
-              <span className="muted small">
-                {e.by} · {ago(e.at, now)}
-              </span>
-              <div>
-                <Confirm
-                  label="Delete"
-                  prompt="Delete this entry? Due dates are recalculated without it."
-                  confirmLabel="Delete entry"
-                  onConfirm={() => remove(e.id)}
-                />
+              <div className="timeline-main">
+                <strong>{eventTitle(e, tasks, today)}</strong>
+                {e.note && <span className="timeline-note">{e.note}</span>}
+                <span className="muted small">
+                  {e.by} · {ago(e.at, now)}
+                </span>
               </div>
+              <Confirm
+                compact
+                label="More for this entry: delete"
+                prompt="Delete this entry? Due dates are recalculated without it."
+                confirmLabel="Delete entry"
+                onConfirm={() => remove(e.id)}
+              />
             </li>
           ))}
         </ul>
