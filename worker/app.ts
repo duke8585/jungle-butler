@@ -27,6 +27,7 @@ import {
 } from "../shared/model";
 import type { User } from "../shared/user";
 import { type AuthEnv, authRoutes, PUBLIC_PATHS, renewSession, sessionUser, unauthenticated } from "./auth";
+import { backfillIcons, generateIcon, generateIconLater } from "./icons";
 import * as repo from "./repo";
 
 /** AI is optional: without the binding (local dev, forks) plants simply keep their fallback avatar. */
@@ -35,7 +36,7 @@ export type Env = { Bindings: Bindings; Variables: { user: User } };
 
 class ApiError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 404 | 409 | 503,
     readonly code: string,
     message: string = code,
   ) {
@@ -148,6 +149,16 @@ export function createApp(now: () => Date = () => new Date()) {
     return new Response(object.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
   });
 
+  app.post("/plants/:id/icon", async (c) => {
+    const id = PlantIdSchema.parse(c.req.param("id"));
+    const result = await generateIcon(c.env, id, "replace");
+    if (result.status === "skipped") throw new ApiError(404, "plant_not_found");
+    if (result.status === "unavailable") throw new ApiError(503, "icon_unavailable", `No icon could be drawn (${result.reason})`);
+    return c.json({ plant: found(await repo.getPlant(c.env.DB, id), "plant") });
+  });
+
+  app.post("/icons/backfill", async (c) => c.json(await backfillIcons(c.env, await repo.listPlants(c.env.DB))));
+
   app.post("/events", async (c) => {
     const db = c.env.DB;
     const input = await body(c, EventCreateSchema);
@@ -181,7 +192,9 @@ export function createApp(now: () => Date = () => new Date()) {
     const db = c.env.DB;
     const input = await body(c, PlantCreateSchema);
     if (!(await repo.getRoom(db, input.roomId))) throw new ApiError(400, "unknown_room");
-    return c.json({ plant: await repo.createPlant(db, stamp(), input) }, 201);
+    const plant = await repo.createPlant(db, stamp(), input);
+    generateIconLater((p) => c.executionCtx.waitUntil(p), c.env, plant.id);
+    return c.json({ plant }, 201);
   });
 
   app.patch("/plants/:id", async (c) => {

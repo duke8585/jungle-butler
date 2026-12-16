@@ -110,6 +110,18 @@ function Body({ data }: { data: PlantResponse }) {
       showToast(errorText(e), { tone: "error" });
     }
   };
+  const [drawing, setDrawing] = useState(false);
+  const newIcon = async () => {
+    setDrawing(true);
+    try {
+      await api(`/plants/${encodeURIComponent(plant.id)}/icon`, { method: "POST" });
+      await refreshAll();
+    } catch (e) {
+      showToast(errorText(e), { tone: "error" });
+    } finally {
+      setDrawing(false);
+    }
+  };
   const remove = async (id: string) => {
     try {
       await api(`/events/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -126,6 +138,9 @@ function Body({ data }: { data: PlantResponse }) {
         <div className="hero-text">
           <div className="muted">{[room, plant.species].filter(Boolean).join(" · ")}</div>
           {plant.notes && <p className="timeline-note">{plant.notes}</p>}
+          <button type="button" className="ghost icon-btn" disabled={drawing} aria-label={`New icon: draw another picture of ${plant.name}`} onClick={newIcon}>
+            {drawing ? "Drawing…" : "New icon"}
+          </button>
           {plant.archivedAt && (
             <div className="row-actions">
               <span className="muted">This plant is archived and hidden from the agenda.</span>

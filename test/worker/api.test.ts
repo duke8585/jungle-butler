@@ -1,14 +1,16 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "../../shared/user";
 import { createApp } from "../../worker/app";
+import { ICON_MODEL } from "../../worker/icons";
 import { authedRequest, fakeD1, fakeR2, type StoredObject, TEST_LOGINS, TEST_SECRET } from "./fakes";
 
 let now: Date;
 let sqlite: DatabaseSync;
 let env: Record<string, unknown>;
 let objects: Map<string, StoredObject>;
+let background: Promise<unknown>[];
 let app: ReturnType<typeof createApp>;
 
 /** December: winter, so a 7-day task is due 11 days after the last care. */
@@ -18,6 +20,7 @@ beforeEach(() => {
   const db = fakeD1(resolve(import.meta.dirname, "../../migrations"));
   sqlite = db.sqlite;
   sqlite.exec("UPDATE settings SET timezone = 'Europe/Berlin'");
+  background = [];
   const r2 = fakeR2();
   objects = r2.objects;
   env = { DB: db.d1, PHOTOS: r2.r2, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS };
@@ -30,7 +33,8 @@ type Json = any;
 
 async function api(method: string, path: string, body?: unknown, as: User | null = "alex"): Promise<{ status: number; json: Json }> {
   const init: RequestInit = { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) };
-  const res = await app.fetch(await authedRequest(`https://jb.example/api${path}`, { ...init, as }), env as never);
+  const ctx = { waitUntil: (p: Promise<unknown>) => background.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
+  const res = await app.fetch(await authedRequest(`https://jb.example/api${path}`, { ...init, as }), env as never, ctx);
   const text = await res.text();
   return { status: res.status, json: text ? JSON.parse(text) : null };
 }
@@ -340,5 +344,131 @@ describe("GET /plants/:id/icon", () => {
     expect(res.headers.get("cache-control")).toContain("immutable");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
     expect((await api("GET", `/plants/${plant.id}`)).json.plant.iconKey).toBe("icons/p/v1.jpg");
+  });
+});
+
+describe("plant icons", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9]);
+  const b64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
+  let run: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    run = vi.fn(async () => ({ image: b64(JPEG) }));
+    env.AI = { run };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  const iconKeyOf = async (plantId: string) => (await api("GET", `/plants/${plantId}`)).json.plant.iconKey as string | null;
+  const drain = () => Promise.all(background.splice(0));
+
+  it("draws an icon after a plant is created, with the species when there is one, else the name", async () => {
+    const room = await create("/rooms", { name: "Hall" });
+    const monstera = await create("/plants", { roomId: room.id, name: "Big one", species: "Monstera deliciosa" });
+    const basil = await create("/plants", { roomId: room.id, name: "Basil" });
+    await drain();
+
+    expect(run).toHaveBeenCalledWith(ICON_MODEL, {
+      prompt:
+        "A single Monstera deliciosa houseplant in a small round terracotta pot, cute flat vector sticker illustration, soft muted greens, clean thick outlines, centered, plain warm cream background, no text, no shadow",
+      steps: 6,
+    });
+    expect(run.mock.calls.map((c) => c[1].prompt)).toContainEqual(expect.stringContaining("A single Basil houseplant"));
+    for (const plant of [monstera, basil]) {
+      const key = (await iconKeyOf(plant.id)) as string;
+      expect(key).toMatch(new RegExp(`^icons/${plant.id}/[0-9a-f]{8}\\.jpg$`));
+      expect(objects.get(key)?.bytes).toEqual(JPEG);
+      expect(objects.get(key)?.contentType).toBe("image/jpeg");
+    }
+  });
+
+  it("creates the plant even when the model throws or returns no image", async () => {
+    const room = await create("/rooms", { name: "Hall" });
+    run.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({});
+    const a = await create("/plants", { roomId: room.id, name: "A" });
+    const b = await create("/plants", { roomId: room.id, name: "B" });
+    await drain();
+    expect(await iconKeyOf(a.id)).toBeNull();
+    expect(await iconKeyOf(b.id)).toBeNull();
+    expect(objects.size).toBe(0);
+  });
+
+  it("creates the plant without an AI binding", async () => {
+    env.AI = undefined;
+    const room = await create("/rooms", { name: "Hall" });
+    const plant = await create("/plants", { roomId: room.id, name: "A" });
+    await drain();
+    expect(await iconKeyOf(plant.id)).toBeNull();
+  });
+
+  it("does not redraw when the name or species changes", async () => {
+    const { plant } = await household();
+    await drain();
+    const before = await iconKeyOf(plant.id);
+    await api("PATCH", `/plants/${plant.id}`, { name: "Renamed", species: "Other" });
+    await drain();
+    expect(await iconKeyOf(plant.id)).toBe(before);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("POST /plants/:id/icon replaces the icon and deletes the old object", async () => {
+    const { plant } = await household();
+    await drain();
+    const first = (await iconKeyOf(plant.id)) as string;
+    run.mockResolvedValueOnce({ image: b64(JPEG_2) });
+
+    const res = await api("POST", `/plants/${plant.id}/icon`);
+    expect(res.status).toBe(200);
+    const second = res.json.plant.iconKey as string;
+    expect(second).not.toBe(first);
+    expect(objects.has(first)).toBe(false);
+    expect(objects.get(second)?.bytes).toEqual(JPEG_2);
+    expect([...objects.keys()]).toEqual([second]);
+  });
+
+  it("POST /plants/:id/icon keeps the old icon and says 503 when the model fails", async () => {
+    const { plant } = await household();
+    await drain();
+    const first = (await iconKeyOf(plant.id)) as string;
+    run.mockResolvedValueOnce({});
+    const res = await api("POST", `/plants/${plant.id}/icon`);
+    expect(res.status).toBe(503);
+    expect(res.json.error).toBe("icon_unavailable");
+    expect(await iconKeyOf(plant.id)).toBe(first);
+    expect(objects.has(first)).toBe(true);
+  });
+
+  it("POST /plants/:id/icon is 404 for an unknown plant and needs a login", async () => {
+    expect((await api("POST", "/plants/nope/icon")).status).toBe(404);
+    expect((await api("POST", "/plants/nope/icon", undefined, null)).status).toBe(401);
+  });
+
+  it("POST /icons/backfill draws for active plants without an icon and counts the rest", async () => {
+    const room = await create("/rooms", { name: "Hall" });
+    const have = await create("/plants", { roomId: room.id, name: "Has" });
+    await drain();
+    run.mockClear();
+    const a = await create("/plants", { roomId: room.id, name: "Ada" });
+    const b = await create("/plants", { roomId: room.id, name: "Bob" });
+    const gone = await create("/plants", { roomId: room.id, name: "Gone" });
+    await api("PATCH", `/plants/${gone.id}`, { archived: true });
+    await drain();
+    sqlite.exec("UPDATE plants SET icon_key = NULL WHERE name IN ('Ada', 'Bob', 'Gone')");
+    objects.clear();
+    run.mockClear();
+    run.mockResolvedValueOnce({ image: b64(JPEG) }).mockResolvedValueOnce({});
+
+    const res = await api("POST", "/icons/backfill");
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ generated: 1, unavailable: 1, skipped: 1 });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(await iconKeyOf(have.id)).not.toBeNull();
+    expect(await iconKeyOf(a.id)).not.toBeNull();
+    expect(await iconKeyOf(b.id)).toBeNull();
+    expect(await iconKeyOf(gone.id)).toBeNull();
+  });
+
+  it("POST /icons/backfill needs a login", async () => {
+    expect((await api("POST", "/icons/backfill", undefined, null)).status).toBe(401);
   });
 });
