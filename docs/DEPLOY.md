@@ -25,7 +25,7 @@ npx wrangler r2 bucket create jungle-butler-photos
 npx wrangler kv namespace create jungle-butler-oauth  # prints the KV id
 ```
 
-R2 must be enabled on the account once (dashboard, R2) before the bucket can be created. The D1 database and the photo bucket are not used by the scaffold yet, but the Worker config binds them, so they must exist before the first deploy.
+R2 must be enabled on the account once (dashboard, R2) before the bucket can be created. The bucket holds the plant icons (and later photos), and the Worker config binds it, so it must exist before the first deploy.
 
 For staging, create a second set:
 
@@ -50,6 +50,7 @@ Replace every `<...>` value:
 | `kv_namespaces[0].id`         | the KV id from step 1                                                                                |
 | `d1_databases[0].database_id` | the D1 id from step 1                                                                                |
 | `r2_buckets[0].bucket_name`   | the bucket name, if you chose another one                                                            |
+| `ai`                          | keep `{ "binding": "AI" }` to get generated plant icons, see "Plant icons" below                     |
 | `env.stg.*`                   | the same for staging; `MCP_RESOURCE` is `https://jungle-butler-stg.<your-subdomain>.workers.dev/mcp` |
 
 Your workers.dev subdomain is shown in the dashboard under Workers & Pages.
@@ -123,7 +124,7 @@ npm run db:migrate:remote   # production
 npm run db:migrate:stg      # staging
 ```
 
-`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
+`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. `migrations/0002_plant_icon.sql` adds the column that points a plant at its icon. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
 
 ## 7. Deploy
 
@@ -135,6 +136,15 @@ npm run deploy:stg          # staging
 The Vite build picks the environment (`CLOUDFLARE_ENV=stg` for staging) and writes the resolved config to `.wrangler/deploy/config.json`, which `wrangler deploy` then uses. The `db:*` scripts pass `-c wrangler.jsonc` and do not depend on a build.
 
 Check it: open the site and log in; the page says who you are. Without a session, `/api/*` answers 401, page loads redirect to `/login`, and only the manifest and icons are public.
+
+## Plant icons
+
+Each plant gets a picture drawn by Workers AI (`@cf/black-forest-labs/flux-1-schnell`) through the `AI` binding, stored as a JPEG of about 1024px in the R2 bucket under `icons/<plant id>/<version>.jpg`. Workers AI usage is billed to the account. The binding needs no secret; the Worker config only has to declare it.
+
+- A new plant is drawn after it is created, so creating stays fast. Until the picture exists, and when drawing fails, the plant shows its task emoji on a coloured tile.
+- The plant page has a "New icon" button that draws another picture and deletes the old one. Renaming a plant or changing its species does not redraw.
+- Plants that existed before icons (or that failed to draw) are filled in by one call while logged in: in the browser console of the app, `await fetch('/api/icons/backfill', { method: 'POST' }).then(r => r.json())`. It draws one plant at a time and answers `{ generated, unavailable, skipped }`; run it again for the `unavailable` ones. It is safe to repeat.
+- Without the `ai` binding (local dev usually cannot reach Workers AI) nothing is generated and nothing breaks.
 
 ## 8. Connect an AI client over MCP
 

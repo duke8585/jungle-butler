@@ -46,6 +46,9 @@
   ],
   // `npx wrangler r2 bucket create jungle-butler-photos`
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "jungle-butler-photos" }],
+  // Workers AI draws the plant icons (docs/DEPLOY.md, "Plant icons"). Without this binding plants
+  // keep an emoji avatar and nothing fails.
+  "ai": { "binding": "AI" },
   // Secrets (per env, not in this file): SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
   // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET. See docs/DEPLOY.md.
   "env": {
@@ -71,7 +74,8 @@
           "migrations_dir": "migrations"
         }
       ],
-      "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "jungle-butler-stg-photos" }]
+      "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "jungle-butler-stg-photos" }],
+      "ai": { "binding": "AI" }
     }
   }
 }
