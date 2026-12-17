@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * Two-tap confirmation (same pattern as fridge-door): `tap(key)` arms `key` on the first tap and
+ * Two-tap confirmation: `tap(key)` arms `key` on the first tap and
  * returns true on the second. An armed key disarms automatically after `ms`, or when another key is tapped.
  */
 export function useArmed<K>(ms = 3000): { armed: K | null; tap: (key: K) => boolean; disarm: () => void } {
