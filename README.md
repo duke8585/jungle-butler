@@ -6,24 +6,24 @@ It has no sensors: people say what they did, and the app works out what is due n
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/home.jpg" width="220" alt="Home: greeting, summary sentence and a card per plant that needs care"></td>
-    <td><img src="docs/screenshots/later.jpg" width="220" alt="Later sheet: skip, snooze 1, 2 or 7 days, add a note or photo"></td>
-    <td><img src="docs/screenshots/plant.jpg" width="220" alt="Plant page: generated icon, tasks with their schedule, timeline"></td>
+    <td width="33%"><img src="docs/screenshots/home.jpg" alt="Home: a card per plant that needs care"></td>
+    <td width="33%"><img src="docs/screenshots/later.jpg" alt="Later sheet: skip, snooze or add a note"></td>
+    <td width="33%"><img src="docs/screenshots/plant.jpg" alt="Plant page: icon, tasks, timeline"></td>
   </tr>
   <tr>
-    <td align="center">Home: what needs care today</td>
-    <td align="center">"Later…": skip, snooze, note</td>
-    <td align="center">Plant page: tasks and timeline</td>
+    <td align="center"><sub>Today</sub></td>
+    <td align="center"><sub>Later…</sub></td>
+    <td align="center"><sub>Plant</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/home-dark.jpg" width="220" alt="Home in dark mode"></td>
-    <td><img src="docs/screenshots/settings.jpg" width="220" alt="Settings: color schemes and account"></td>
-    <td></td>
+    <td width="33%"><img src="docs/screenshots/task.jpg" alt="Task form: kind chips and three repeat modes"></td>
+    <td width="33%"><img src="docs/screenshots/home-dark.jpg" alt="Home in dark mode"></td>
+    <td width="33%"><img src="docs/screenshots/settings.jpg" alt="Settings: color schemes and account"></td>
   </tr>
   <tr>
-    <td align="center">Follows the phone's dark mode</td>
-    <td align="center">Four color schemes, rooms, account</td>
-    <td></td>
+    <td align="center"><sub>Task</sub></td>
+    <td align="center"><sub>Dark mode</sub></td>
+    <td align="center"><sub>Settings</sub></td>
   </tr>
 </table>
 
@@ -52,22 +52,20 @@ One Worker serves everything. There is no separate backend, and no server to kee
 
 ```mermaid
 flowchart LR
-  phone["Phone (PWA)"] -->|"session cookie"| W
-  ai["Claude / MCP client"] -->|"OAuth bearer token"| W
-  subgraph W["Cloudflare Worker"]
-    oauth["OAuthProvider<br/>/register /token /authorize"]
-    app["Hono app<br/>/login /api/*"]
-    mcp["MCP server<br/>/mcp"]
-    svc["service.ts<br/>(shared by /api and /mcp)"]
-    app --> svc
-    mcp --> svc
+  phone["📱 Phone (PWA)"] -- session cookie --> worker
+  ai["🤖 Claude / MCP client"] -- OAuth token --> worker
+  subgraph worker["Cloudflare Worker"]
+    direction TB
+    routes["/login · /api/* · /mcp"] --> svc["service.ts"]
   end
-  oauth -.-> mcp
-  svc --> D1[("D1<br/>rooms, plants, tasks,<br/>events, photos")]
-  svc --> R2[("R2<br/>icons, photos")]
-  svc --> AI["Workers AI<br/>plant icons"]
-  oauth --> KV[("KV<br/>OAuth grants, tokens")]
-  app --> assets["Static assets<br/>(Vite build)"]
+  subgraph cf["Cloudflare bindings"]
+    direction TB
+    D1[("D1 · household data")]
+    R2[("R2 · icons, photos")]
+    KV[("KV · OAuth tokens")]
+    AI["Workers AI · plant icons"]
+  end
+  worker --> cf
 ```
 
 Who gets in:
