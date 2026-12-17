@@ -1,6 +1,37 @@
 # Deploying jungle-butler to Cloudflare
 
-This guide takes a fresh Cloudflare account to a running deployment on workers.dev, with an optional staging copy. All commands run from the repository root.
+This guide takes a fresh Cloudflare account to a running deployment on workers.dev, with an optional staging copy and custom domain. All commands run from the repository root.
+
+What you end up with:
+
+```text
+Cloudflare account
+├── Worker jungle-butler        https://jungle-butler.<your-subdomain>.workers.dev (or your domain)
+│   ├── D1  DB        -> jungle-butler            rooms, plants, tasks, events, photos metadata
+│   ├── R2  PHOTOS    -> jungle-butler-photos     icons/<plant>/<v>.jpg, timeline photos
+│   ├── KV  OAUTH_KV  -> jungle-butler-oauth      MCP clients, grants, tokens
+│   ├── AI  AI                                    plant icons (optional)
+│   ├── vars          LOGINS, MCP_RESOURCE        in wrangler.jsonc (gitignored)
+│   └── secrets       SESSION_SECRET, GOOGLE_*, GITHUB_*   via wrangler secret put
+└── Worker jungle-butler-stg    optional staging copy with its own D1, R2, KV (env.stg)
+
+Google Cloud / GitHub
+└── OAuth app(s) whose callback is https://<host>/auth/<provider>/callback
+```
+
+The order matters, because each step needs ids or URLs from the previous one:
+
+```text
+1 storage      wrangler d1/r2/kv create         -> ids
+2 config       wrangler.jsonc                   <- ids
+3 logins       LOGINS in wrangler.jsonc         who may enter
+4 oauth apps   Google / GitHub                  <- your URL  -> client id + secret
+5 secrets      wrangler secret put              <- client id + secret
+6 migrations   npm run db:migrate:remote
+7 deploy       npm run deploy
+8 MCP          add https://<host>/mcp to your AI client
+9 phone        Add to Home Screen
+```
 
 ## 0. Prerequisites
 
@@ -25,7 +56,7 @@ npx wrangler r2 bucket create jungle-butler-photos
 npx wrangler kv namespace create jungle-butler-oauth  # prints the KV id
 ```
 
-R2 must be enabled on the account once (dashboard, R2) before the bucket can be created. The bucket holds the plant icons (and later photos), and the Worker config binds it, so it must exist before the first deploy.
+R2 must be enabled on the account once (dashboard, R2) before the bucket can be created. The bucket holds the plant icons and the timeline photos, and the Worker config binds it, so it must exist before the first deploy.
 
 For staging, create a second set:
 
@@ -136,6 +167,26 @@ npm run deploy:stg          # staging
 The Vite build picks the environment (`CLOUDFLARE_ENV=stg` for staging) and writes the resolved config to `.wrangler/deploy/config.json`, which `wrangler deploy` then uses. The `db:*` scripts pass `-c wrangler.jsonc` and do not depend on a build.
 
 Check it: open the site and log in; the page says who you are. Without a session, `/api/*` answers 401, page loads redirect to `/login`, and only the manifest and icons are public.
+
+## Custom domain (optional)
+
+If your domain's DNS is on Cloudflare, the Worker can serve it instead of (or next to) workers.dev. Add a route to the top level of `wrangler.jsonc`:
+
+```jsonc
+"routes": [{ "pattern": "plants.example.com", "custom_domain": true }],
+"workers_dev": false,   // or keep true to serve both
+```
+
+`npm run deploy` creates the DNS record and certificate. Then switch every place that names the host:
+
+| where                        | new value                                                             |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `vars.MCP_RESOURCE`          | `https://plants.example.com/mcp`                                      |
+| Google OAuth client          | add `https://plants.example.com/auth/google/callback`                 |
+| GitHub OAuth App             | callback `https://plants.example.com/auth/github/callback`            |
+| MCP connectors in AI clients | reconnect with the new `/mcp` URL; tokens are bound to `MCP_RESOURCE` |
+
+Sessions are cookies on the host, so everyone logs in once more on the new domain, and phones need the home screen icon re-added from the new URL.
 
 ## Plant icons
 

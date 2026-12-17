@@ -17,7 +17,7 @@ const browserToday = (): LocalDate => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` as LocalDate;
 };
 
-/** Full-width translucent top bar matching worg and fridge-door: brand (home), date, info, settings gear, user + log out. */
+/** Full-width translucent top bar: brand (home), date, info, settings gear, user + log out. */
 export function TopBar() {
   const home = useHome();
   const me = useResource<MeResponse>("/me").data;
