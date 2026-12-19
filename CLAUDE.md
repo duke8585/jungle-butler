@@ -40,6 +40,7 @@ Account-specific notes (deploy permission, URLs, plan) go in the gitignored `CLA
 
 ## Closing out ("done?")
 
-Confirm and report each: tree clean, main pushed, stg and prod on HEAD with pending migrations
-applied, `TODO.md` updated with deploy version ids (`stg <id>, prod <id>`), agent worktrees and
+Confirm and report each: tree clean, main pushed, prod on HEAD with pending migrations applied
+(stg too, once `wrangler.jsonc` has an `env.stg`; the `:stg` scripts refuse to run without one),
+`TODO.md` updated with deploy version ids (`prod <id>`), agent worktrees and
 merged branches removed, any phone-only check listed for the user.

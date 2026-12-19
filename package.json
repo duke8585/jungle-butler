@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "deploy:stg": "CLOUDFLARE_ENV=stg npm run build && wrangler deploy",
+    "deploy:stg": "scripts/require-stg.sh && CLOUDFLARE_ENV=stg npm run build && wrangler deploy",
     "check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.worker-test.json",
     "format": "biome format --write .",
     "lint": "biome lint .",
@@ -20,7 +20,7 @@
     "db:seed": "wrangler d1 execute DB --local -c wrangler.jsonc --file seed/seed.sql",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c wrangler.jsonc",
     "db:seed:remote": "wrangler d1 execute DB --remote -c wrangler.jsonc --file seed/seed.sql",
-    "db:migrate:stg": "wrangler d1 migrations apply DB --remote --env stg -c wrangler.jsonc",
+    "db:migrate:stg": "scripts/require-stg.sh && wrangler d1 migrations apply DB --remote --env stg -c wrangler.jsonc",
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {
