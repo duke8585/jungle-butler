@@ -8,6 +8,8 @@ import {
   PlantPatchSchema,
   RoomCreateSchema,
   RoomPatchSchema,
+  SettingsPatchSchema,
+  type SettingsResponse,
   TaskCreateSchema,
   TaskPatchSchema,
 } from "../shared/api";
@@ -64,6 +66,10 @@ export function createApp(now: () => Date = () => new Date()) {
     return c.json({ user, provider: c.get("provider"), linkedProviders: linkedProviders(c.env, user) } satisfies MeResponse);
   });
   app.get("/home", async (c) => c.json(await service.getHome(c.env.DB, now)));
+  app.get("/settings", async (c) => c.json({ settings: await service.getSettings(c.env.DB) } satisfies SettingsResponse));
+  app.patch("/settings", async (c) =>
+    c.json({ settings: await service.updateSettings(c.env.DB, await body(c, SettingsPatchSchema)) } satisfies SettingsResponse),
+  );
   app.get("/archived", async (c) => c.json(await service.getArchivedPlants(c.env.DB)));
   app.get("/plants/:id", async (c) => c.json(await service.getPlantDetail(c.env.DB, PlantIdSchema.parse(c.req.param("id")), now)));
 

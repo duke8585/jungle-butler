@@ -8,12 +8,16 @@ import {
   type Photo,
   type Plant,
   PlantIdSchema,
+  PlantTagsSchema,
   type Room,
   RoomIdSchema,
+  SeasonFactorSchema,
   SeasonOverrideSchema,
+  type Settings,
   type Task,
   TaskIdSchema,
   TriggerSchema,
+  WinterMonthsSchema,
 } from "./model";
 
 export type TaskView = { task: Task; due: Due };
@@ -25,6 +29,7 @@ export type HomeResponse = {
 };
 export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[]; photos: Photo[] };
 export type ArchivedResponse = { plants: { plant: Plant; roomName: string | null }[] };
+export type SettingsResponse = { settings: Settings };
 export type MeResponse = { user: string; provider: "google" | "github" | "dev" | null; linkedProviders: ("google" | "github")[] };
 
 const name = z.string().trim().min(1).max(100);
@@ -41,8 +46,23 @@ const nonEmpty = <T extends z.ZodObject>(schema: T) => schema.refine((o) => Obje
 export const RoomCreateSchema = z.strictObject({ name, position: z.number().int().optional() });
 export const RoomPatchSchema = nonEmpty(RoomCreateSchema.partial());
 
-export const PlantCreateSchema = z.strictObject({ roomId: RoomIdSchema, name, species: optionalText.optional(), notes: optionalText.optional() });
+export const PlantCreateSchema = z.strictObject({
+  roomId: RoomIdSchema,
+  name,
+  species: optionalText.optional(),
+  notes: optionalText.optional(),
+  tags: PlantTagsSchema.optional(),
+});
 export const PlantPatchSchema = nonEmpty(PlantCreateSchema.partial().extend({ archived: z.boolean().optional() }));
+
+/** The household's seasons. Timezone stays a deploy-time setting (see docs/DEPLOY.md). */
+export const SettingsPatchSchema = nonEmpty(
+  z.strictObject({
+    winterMonths: WinterMonthsSchema.optional(),
+    factors: z.strictObject({ summer: SeasonFactorSchema.optional(), winter: SeasonFactorSchema.optional() }).optional(),
+  }),
+);
+export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
 
 export const TaskCreateSchema = z.strictObject({
   plantId: PlantIdSchema,

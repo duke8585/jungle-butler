@@ -2,7 +2,7 @@
  * Shared household operations called by both the HTTP API (worker/app.ts) and the MCP server
  * (worker/mcp.ts). Keeps validation, timezone clock, cross-row checks and icon side effects in one place.
  */
-import type { ArchivedResponse, EventCreate, HomeResponse, PlantResponse } from "../shared/api";
+import type { ArchivedResponse, EventCreate, HomeResponse, PlantResponse, SettingsPatch } from "../shared/api";
 import { type DueTask, dueWithin, nextDue } from "../shared/care";
 import { localDateOf } from "../shared/date";
 import type {
@@ -14,6 +14,7 @@ import type {
   PhotoId,
   Plant,
   PlantId,
+  PlantTag,
   Room,
   RoomId,
   SeasonOverride,
@@ -53,6 +54,9 @@ export async function clock(db: D1Database, now: () => Date): Promise<{ settings
   const settings = await repo.getSettings(db);
   return { settings, today: localDateOf(now(), settings.timezone) };
 }
+
+export const getSettings = (db: D1Database): Promise<Settings> => repo.getSettings(db);
+export const updateSettings = (db: D1Database, patch: SettingsPatch): Promise<Settings> => repo.updateSettings(db, patch);
 
 /** A task of another plant (or itself) cannot be the thing an every_nth task counts. */
 async function checkTrigger(db: D1Database, plantId: PlantId, selfId: string | null, trigger: Trigger | undefined): Promise<void> {
@@ -332,7 +336,7 @@ export async function createPlant(
   env: IconEnv,
   waitUntil: (p: Promise<unknown>) => void,
   now: () => Date,
-  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null },
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: PlantTag[] },
 ): Promise<Plant> {
   if (!(await repo.getRoom(env.DB, input.roomId))) throw new ServiceError(400, "unknown_room");
   const plant = await repo.createPlant(env.DB, stamp(now), input);
@@ -344,7 +348,7 @@ export async function patchPlant(
   db: D1Database,
   now: () => Date,
   id: PlantId,
-  input: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; archived?: boolean },
+  input: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; tags?: PlantTag[]; archived?: boolean },
 ): Promise<Plant> {
   const { archived, ...patch } = input;
   if (patch.roomId && !(await repo.getRoom(db, patch.roomId))) throw new ServiceError(400, "unknown_room");

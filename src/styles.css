@@ -596,6 +596,28 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 
+.season-months > label {
+  flex: 1;
+  min-width: 9rem;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-list li {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--sand);
+  color: var(--sand-fg);
+  font-size: 0.8rem;
+}
+
 .custom-kind {
   margin-top: 0.5rem;
 }

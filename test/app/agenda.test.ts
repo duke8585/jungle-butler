@@ -14,6 +14,7 @@ const plant = (id: string, roomId: string): Plant => ({
   name: id,
   species: null,
   notes: null,
+  tags: [],
   iconKey: null,
   createdAt: at,
   archivedAt: null,

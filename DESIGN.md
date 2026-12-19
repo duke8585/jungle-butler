@@ -19,7 +19,8 @@ Out of v1, each addable later without changing the schema:
 - Telegram and email notifications. Web Push is the only channel.
 - A species database or care advice.
 - Home Assistant entities.
-- Per-task season factors (the column exists, nothing sets it yet).
+- Per-task season factors in the app. The column exists and MCP sets it (`upsert_task` `seasonOverride`); the task form does not.
+- Tags that change due dates (for example a default factor per care type). Tags are labels in v1.
 - An assigned caretaker per plant. Any household member picks up any task.
 
 ## One household per deployment
@@ -34,7 +35,7 @@ The timeline is the source of truth. Due dates are never stored; they are comput
 
 ```
 rooms    (id, name, position, created_at)
-plants   (id, room_id, name, species, notes, created_at, archived_at)
+plants   (id, room_id, name, species, notes, tags, created_at, archived_at)
 tasks    (id, plant_id, kind, trigger, every_days, every_nth, of_task_id,
           active_until, season_factor_override, created_at, archived_at)
 events   (id, plant_id, task_id?, kind, snooze_until?, note?, by_user, at)
@@ -101,7 +102,13 @@ nextDue(task, events, settings, today):
 - A skip or done of an `every_nth` task itself restarts its count, the same way it restarts an `every_days` interval.
 - Only a snooze logged after the last done or skip counts. Deleting a mistaken event is how a snooze is undone.
 
-The season factor is a household setting (for example summer 1.0 and winter 1.5, with October to March as winter). The per-task override column exists so that a later version can let a fern ignore winter, without a migration.
+The season factor is a household setting (for example summer 1.0 and winter 1.5, with November to February as winter), edited under Settings → Seasons or through MCP (`get_settings`, `update_settings`). The app edits winter as one run of months and the winter factor; MCP can set any month list and the summer factor too. Factors stay above 0, so there is no winter pause: a feeding that is not wanted gets skipped by hand. The timezone is not editable this way, because changing it moves every "today".
+
+Fertilizing is modelled as `every_nth` of the plant's water task. It is never multiplied itself, so it stretches exactly as much as the watering it counts. The per-task override replaces the household factor for one task, so a fern can ignore winter.
+
+### Plant tags
+
+`plants.tags` is a JSON list from a fixed set: one care type (`tropical`, `succulent`, `water-grown`) and placement tags (`near-radiator`). The Worker rejects a second care type or an unknown tag, and stores the list deduplicated in a fixed order. Tags are informational in v1. They exist so that a later version can give a care type a default season factor, or stretch less for a plant near a radiator, without a migration.
 
 ## Notifications
 

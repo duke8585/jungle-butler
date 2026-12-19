@@ -38,11 +38,14 @@ It has no sensors: people say what they did, and the app works out what is due n
    | `every_days` | mist every 3 days on a fixed rhythm, however late you were     |
    | `every_nth`  | fertilize with every 3rd watering                              |
 
-3. **Each plant has a timeline** of who did what and when. Notes can carry up to 4 photos, picked from the photo library or taken with the camera, resized in the browser and stored privately in R2.
-4. **Each plant gets a generated sticker icon** (Workers AI, FLUX schnell). "New icon" on the plant page draws another one.
-5. **Shared, not personal.** Everyone in the household sees and edits the same rooms, plants and timeline. Every event records who logged it.
-6. **AI clients get the same operations over MCP** at `/mcp`: `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant`, `upsert_task`, `get_photo`, `get_plant_icon`, `redraw_plant_icon`. A write made through MCP is attributed to the person who approved the connection. Example: you tell Claude "I watered everything in the kitchen" and it logs those tasks for you.
-7. **Two-tap delete.** The red `✕` on tasks and timeline entries arms on the first tap (`Remove?` / `Delete?` for 3 seconds) and acts on the second. Removing a task keeps its history; deleting a timeline entry also deletes its photos and recalculates due dates.
+   **Winter stretches the day-based triggers.** Settings → Seasons sets which months are winter (for example November to February) and how much winter stretches `after_days` and `every_days` intervals (1.5× turns water every 10 days into every 15 days). The setting is shared by the whole household. `every_nth` is never stretched itself: fertilizing as every 3rd watering slows down with the watering. A task can carry its own summer/winter factor through MCP (`upsert_task` `seasonOverride`), which replaces the household's for that task.
+
+3. **Plants can carry tags**, picked from a fixed set in the plant form: one care type (Tropical, Succulent, Grows in water) and a placement (Near a radiator). Tags are labels only; they do not change due dates.
+4. **Each plant has a timeline** of who did what and when. Notes can carry up to 4 photos, picked from the photo library or taken with the camera, resized in the browser and stored privately in R2.
+5. **Each plant gets a generated sticker icon** (Workers AI, FLUX schnell). "New icon" on the plant page draws another one.
+6. **Shared, not personal.** Everyone in the household sees and edits the same rooms, plants and timeline. Every event records who logged it.
+7. **AI clients get the same operations over MCP** at `/mcp`: `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant` (including `tags`), `upsert_task` (including `seasonOverride`), `get_settings`, `update_settings` (winter months and season factors), `get_photo`, `get_plant_icon`, `redraw_plant_icon`. A write made through MCP is attributed to the person who approved the connection. Example: you tell Claude "I watered everything in the kitchen" and it logs those tasks for you.
+8. **Two-tap delete.** The red `✕` on tasks and timeline entries arms on the first tap (`Remove?` / `Delete?` for 3 seconds) and acts on the second. Removing a task keeps its history; deleting a timeline entry also deletes its photos and recalculates due dates.
 
 Not built yet: the daily Web Push digest described in [DESIGN.md](DESIGN.md).
 
@@ -82,7 +85,7 @@ Due dates are never stored. The timeline is the source of truth, and one pure fu
 
 ```text
 nextDue(task, events, settings, today)
-  factor = winter ? settings.winter_factor : settings.summer_factor   # e.g. 1.5 Oct-Mar
+  factor = task.seasonOverride[season] ?? settings.factors[season]   # season from the month, e.g. 1.5 Nov-Feb
   after_days: last done or skip + round(days * factor)
   every_days: next slot on the fixed rhythm from start_date
   every_nth:  due once the parent task was done n times since this one

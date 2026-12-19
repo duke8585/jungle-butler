@@ -569,3 +569,59 @@ describe("timeline photos", () => {
     expect(badDim.status).toBe(400);
   });
 });
+
+describe("household seasons", () => {
+  it("reads the seasons and changes them for every due date", async () => {
+    expect((await api("GET", "/settings")).json).toEqual({
+      settings: { timezone: "Europe/Berlin", winterMonths: [1, 2, 3, 10, 11, 12], factors: { summer: 1, winter: 1.5 } },
+    });
+    const { plant, water } = await household();
+    await api("POST", "/events", { kind: "done", plantId: plant.id, taskId: water.id });
+    // December is winter: 7 days x 1.5 rounds to 11.
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-27" });
+
+    const winter2x = await api("PATCH", "/settings", { factors: { winter: 2 } });
+    expect(winter2x.json.settings.factors).toEqual({ summer: 1, winter: 2 });
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-30" });
+
+    // Winter from November to February, given in any order: stored sorted and deduplicated.
+    const novFeb = await api("PATCH", "/settings", { winterMonths: [12, 11, 2, 1, 1] });
+    expect(novFeb.json.settings.winterMonths).toEqual([1, 2, 11, 12]);
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-30" });
+
+    // Without December in winter the summer factor applies.
+    await api("PATCH", "/settings", { winterMonths: [1, 2] });
+    expect(await dueOf(plant.id, water.id)).toMatchObject({ on: "2026-12-23" });
+  });
+
+  it.each([
+    [{}, "nothing to change"],
+    [{ factors: { winter: 0 } }, "a winter pause"],
+    [{ winterMonths: [13] }, "a month that does not exist"],
+    [{ timezone: "UTC" }, "the timezone, which is set at deploy time"],
+  ] as [object, string][])("rejects %j: %s", async (body) => {
+    expect((await api("PATCH", "/settings", body)).status).toBe(400);
+  });
+});
+
+describe("plant tags", () => {
+  it("start empty and are stored once each, in a fixed order", async () => {
+    const { room, plant } = await household();
+    expect(plant.tags).toEqual([]);
+    const tagged = await create("/plants", { roomId: room.id, name: "Calathea", tags: ["near-radiator", "tropical", "near-radiator"] });
+    expect(tagged.tags).toEqual(["tropical", "near-radiator"]);
+
+    const patched = await api("PATCH", `/plants/${tagged.id}`, { tags: ["succulent"] });
+    expect(patched.json.plant.tags).toEqual(["succulent"]);
+    expect((await api("GET", `/plants/${tagged.id}`)).json.plant.tags).toEqual(["succulent"]);
+    expect((await api("PATCH", `/plants/${tagged.id}`, { tags: [] })).json.plant.tags).toEqual([]);
+  });
+
+  it.each([
+    [["tropical", "succulent"], "two care types"],
+    [["fern"], "a tag outside the fixed set"],
+  ])("rejects %j: %s", async (tags) => {
+    const { plant } = await household();
+    expect((await api("PATCH", `/plants/${plant.id}`, { tags })).status).toBe(400);
+  });
+});

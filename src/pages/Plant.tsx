@@ -16,6 +16,7 @@ import { afterLabel, kindIcon, kindLabel, triggerText } from "../lib/kinds";
 import { photoSrc, savePhotoNote } from "../lib/photos";
 import { refreshAll, useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
+import { TAG_LABEL } from "../lib/tags";
 import { showToast } from "../lib/toast";
 
 const kindOf = (tasks: TaskView[], id: string | null): string | null => tasks.find((t) => t.task.id === id)?.task.kind ?? null;
@@ -215,6 +216,13 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
         <PlantAvatar plant={plant} kind={tasks[0]?.task.kind ?? null} size="xl" />
         <div className="hero-text">
           <div className="muted">{[room, plant.species].filter(Boolean).join(" · ")}</div>
+          {plant.tags.length > 0 && (
+            <ul className="tag-list" aria-label="Tags">
+              {plant.tags.map((t) => (
+                <li key={t}>{TAG_LABEL[t]}</li>
+              ))}
+            </ul>
+          )}
           {plant.notes && <p className="timeline-note">{plant.notes}</p>}
           <button type="button" className="ghost icon-btn" disabled={drawing} aria-label={`New icon: draw another picture of ${plant.name}`} onClick={newIcon}>
             {drawing ? "Drawing…" : "New icon"}

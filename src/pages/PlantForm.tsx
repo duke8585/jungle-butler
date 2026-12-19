@@ -1,12 +1,13 @@
 import { type FormEvent, useState } from "react";
 import { PlantCreateSchema, PlantPatchSchema, type PlantResponse } from "../../shared/api";
-import type { Plant } from "../../shared/model";
+import { CARE_TAGS, PLACE_TAGS, type Plant, type PlantTag } from "../../shared/model";
 import { Confirm } from "../components/Confirm";
 import { Header } from "../components/Header";
 import { api, errorText } from "../lib/api";
 import { useHome } from "../lib/home";
 import { refreshAll, useResource } from "../lib/resource";
 import { navigate, plantHref } from "../lib/router";
+import { TAG_LABEL } from "../lib/tags";
 import { parseForm } from "../lib/validate";
 
 function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string | null }) {
@@ -16,13 +17,14 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
   const [roomId, setRoomId] = useState<string>(plant?.roomId ?? defaultRoomId ?? "");
   const [species, setSpecies] = useState(plant?.species ?? "");
   const [notes, setNotes] = useState(plant?.notes ?? "");
+  const [tags, setTags] = useState<PlantTag[]>(plant?.tags ?? []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const room = roomId || rooms[0]?.id || "";
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const input = { roomId: room, name, species, notes };
+    const input = { roomId: room, name, species, notes, tags };
     const parsed = parseForm(plant ? PlantPatchSchema : PlantCreateSchema, input);
     if (!parsed.ok) return setError(parsed.error);
     setBusy(true);
@@ -70,6 +72,46 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
         Species (optional)
         <input value={species} onChange={(e) => setSpecies(e.target.value)} maxLength={2000} autoComplete="off" />
       </label>
+      <fieldset className="choices">
+        <legend>Care type</legend>
+        <div className="kind-chips">
+          {CARE_TAGS.map((t) => {
+            const active = tags.includes(t);
+            const others = tags.filter((x) => !(CARE_TAGS as readonly string[]).includes(x));
+            return (
+              <button
+                key={t}
+                type="button"
+                className={`chip${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setTags(active ? others : [t, ...others])}
+              >
+                {TAG_LABEL[t]}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset className="choices">
+        <legend>Placement</legend>
+        <div className="kind-chips">
+          {PLACE_TAGS.map((t) => {
+            const active = tags.includes(t);
+            return (
+              <button
+                key={t}
+                type="button"
+                className={`chip${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setTags(active ? tags.filter((x) => x !== t) : [...tags, t])}
+              >
+                {TAG_LABEL[t]}
+              </button>
+            );
+          })}
+        </div>
+        <small className="muted">Labels only: they do not change when care is due.</small>
+      </fieldset>
       <label>
         Notes (optional)
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Bright light, no direct sun" />
