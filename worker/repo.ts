@@ -18,6 +18,8 @@ import {
   type Plant,
   type PlantId,
   PlantIdSchema,
+  type PlantTag,
+  PlantTagsSchema,
   type Room,
   type RoomId,
   RoomIdSchema,
@@ -29,6 +31,7 @@ import {
   TaskIdSchema,
   type Trigger,
   TriggerSchema,
+  WinterMonthsSchema,
 } from "../shared/model";
 import { type User, UserSchema } from "../shared/user";
 
@@ -45,6 +48,7 @@ const PlantRow = z
     name: z.string(),
     species: z.string().nullable(),
     notes: z.string().nullable(),
+    tags: z.string().transform((s) => PlantTagsSchema.parse(JSON.parse(s))),
     icon_key: z.string().nullable(),
     created_at: InstantSchema,
     archived_at: InstantSchema.nullable(),
@@ -56,6 +60,7 @@ const PlantRow = z
       name: r.name,
       species: r.species,
       notes: r.notes,
+      tags: r.tags,
       iconKey: r.icon_key,
       createdAt: r.created_at,
       archivedAt: r.archived_at,
@@ -144,7 +149,7 @@ const SettingsRow = z
   .transform(
     (r): Settings => ({
       timezone: r.timezone,
-      winterMonths: z.array(z.number().int().min(1).max(12)).parse(JSON.parse(r.winter_months)),
+      winterMonths: WinterMonthsSchema.parse(JSON.parse(r.winter_months)),
       factors: { summer: r.factor_summer, winter: r.factor_winter },
     }),
   );
@@ -182,8 +187,23 @@ export async function getSettings(db: D1Database): Promise<Settings> {
   return settings;
 }
 
+/** Only the season columns: the timezone is set at deploy time. */
+export async function updateSettings(
+  db: D1Database,
+  patch: { winterMonths?: readonly number[]; factors?: { summer?: number; winter?: number } },
+): Promise<Settings> {
+  await run(
+    db,
+    "UPDATE settings SET winter_months = COALESCE(?1, winter_months), factor_summer = COALESCE(?2, factor_summer), factor_winter = COALESCE(?3, factor_winter) WHERE id = 1",
+    patch.winterMonths === undefined ? null : JSON.stringify(patch.winterMonths),
+    patch.factors?.summer ?? null,
+    patch.factors?.winter ?? null,
+  );
+  return getSettings(db);
+}
+
 const ROOM = "id, name, position, created_at";
-const PLANT = "id, room_id, name, species, notes, icon_key, created_at, archived_at";
+const PLANT = "id, room_id, name, species, notes, tags, icon_key, created_at, archived_at";
 const TASK = "id, plant_id, kind, trigger, fixed, every_days, every_nth, of_task_id, start_date, active_until, season_factor_override, created_at, archived_at";
 const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
 const PHOTO = "id, event_id, r2_key, width, height, bytes, created_at";
@@ -249,17 +269,18 @@ export async function updateRoom(db: D1Database, id: RoomId, patch: { name?: str
 export async function createPlant(
   db: D1Database,
   now: Instant,
-  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null },
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: readonly PlantTag[] },
 ): Promise<Plant> {
   const id = crypto.randomUUID();
   await run(
     db,
-    "INSERT INTO plants (id, room_id, name, species, notes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    "INSERT INTO plants (id, room_id, name, species, notes, tags, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     id,
     input.roomId,
     input.name,
     input.species ?? null,
     input.notes ?? null,
+    JSON.stringify(input.tags ?? []),
     now,
   );
   return (await getPlant(db, id as PlantId))!;
@@ -268,9 +289,16 @@ export async function createPlant(
 export async function updatePlant(
   db: D1Database,
   id: PlantId,
-  patch: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; archivedAt?: Instant | null },
+  patch: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; tags?: readonly PlantTag[]; archivedAt?: Instant | null },
 ): Promise<Plant | null> {
-  await update(db, "plants", id, { room_id: patch.roomId, name: patch.name, species: patch.species, notes: patch.notes, archived_at: patch.archivedAt });
+  await update(db, "plants", id, {
+    room_id: patch.roomId,
+    name: patch.name,
+    species: patch.species,
+    notes: patch.notes,
+    tags: patch.tags === undefined ? undefined : JSON.stringify(patch.tags),
+    archived_at: patch.archivedAt,
+  });
   return getPlant(db, id);
 }
 

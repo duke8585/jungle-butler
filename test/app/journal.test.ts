@@ -17,6 +17,7 @@ const plant = (name: string): Plant => ({
   name,
   species: null,
   notes: null,
+  tags: [],
   iconKey: null,
   createdAt: at,
   archivedAt: null,

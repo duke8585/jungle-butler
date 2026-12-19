@@ -3,8 +3,31 @@
  */
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { EventCreateSchema, PlantCreateSchema, PlantPatchSchema, RoomCreateSchema, RoomPatchSchema, TaskCreateSchema, TaskPatchSchema } from "../shared/api";
-import { EventIdSchema, LocalDateSchema, PhotoIdSchema, PlantIdSchema, RoomIdSchema, SeasonOverrideSchema, TaskIdSchema, TriggerSchema } from "../shared/model";
+import {
+  EventCreateSchema,
+  PlantCreateSchema,
+  PlantPatchSchema,
+  RoomCreateSchema,
+  RoomPatchSchema,
+  SettingsPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+} from "../shared/api";
+import {
+  CARE_TAGS,
+  EventIdSchema,
+  LocalDateSchema,
+  MonthSchema,
+  PhotoIdSchema,
+  PLACE_TAGS,
+  PlantIdSchema,
+  PlantTagSchema,
+  RoomIdSchema,
+  SeasonFactorSchema,
+  SeasonOverrideSchema,
+  TaskIdSchema,
+  TriggerSchema,
+} from "../shared/model";
 import type { User } from "../shared/user";
 import type { IconEnv } from "./icons";
 import * as service from "./service";
@@ -67,6 +90,8 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
         "Call list_plants to see existing rooms and plants, or list_due to check what needs care now or soon.",
         "When adding plants (e.g. during a room walk), create the plant with upsert_plant (which starts generating its sticker icon and returns its app url and addPhotoUrl), then add care tasks with upsert_task. Share the addPhotoUrl so the user can snap or pick a photo in one tap.",
         "Task triggers: after_days (N days after last done/skip, best for watering), every_days (fixed schedule every N days from startDate), every_nth (every Nth completion of another task on the same plant, e.g. fertilize with every 3rd watering).",
+        "Seasons: get_settings / update_settings read and change which months are winter and the household summer/winter factors that stretch after_days and every_days intervals; every_nth follows its parent task, so fertilizing as every_nth of watering stretches with it. upsert_task seasonOverride replaces the household factor for one task.",
+        `Plant tags (upsert_plant tags) are informational and do not change due dates: at most one care type (${CARE_TAGS.join(", ")}) plus placement (${PLACE_TAGS.join(", ")}).`,
       ].join(" "),
     },
   );
@@ -222,6 +247,12 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
         name: z.string().optional().describe("Plant name (required when creating)."),
         species: z.string().nullable().optional().describe("Species name, e.g. 'Monstera deliciosa'. Pass null or blank to clear."),
         notes: z.string().nullable().optional().describe("General notes about the plant. Pass null or blank to clear."),
+        tags: z
+          .array(PlantTagSchema)
+          .optional()
+          .describe(
+            `The plant's full tag list, replacing the current one; [] clears it. At most one care type (${CARE_TAGS.join(", ")}) plus placement tags (${PLACE_TAGS.join(", ")}). Informational only.`,
+          ),
         archived: z.boolean().optional().describe("Only when updating: true archives the plant, false restores it."),
       }),
       annotations: WRITE,
@@ -261,6 +292,36 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
           : await service.createTask(env.DB, now, TaskCreateSchema.parse(payload));
         return ok({ task });
       }),
+  );
+
+  server.registerTool(
+    "get_settings",
+    {
+      description:
+        "The household's seasons: timezone, winterMonths (1-12, every other month is summer) and factors {summer, winter} that multiply after_days and every_days intervals.",
+      inputSchema: z.object({}),
+      annotations: READ,
+    },
+    () => runTool(async () => ok({ settings: await service.getSettings(env.DB) })),
+  );
+
+  server.registerTool(
+    "update_settings",
+    {
+      description:
+        "Change the household's seasons for everyone. winterMonths replaces the whole list (e.g. [11, 12, 1, 2] for November to February). factors multiply day-based intervals: 1.5 in winter turns water every 10 days into every 15 days. Pass only what changes.",
+      inputSchema: z.object({
+        winterMonths: z.array(MonthSchema).max(12).optional().describe("Months 1-12 that count as winter. [] means no winter."),
+        factors: z
+          .object({
+            summer: SeasonFactorSchema.optional().describe("Summer multiplier, usually 1."),
+            winter: SeasonFactorSchema.optional().describe("Winter multiplier, e.g. 1.5. Above 0; there is no winter pause."),
+          })
+          .optional(),
+      }),
+      annotations: WRITE,
+    },
+    (args) => runTool(async () => ok({ settings: await service.updateSettings(env.DB, SettingsPatchSchema.parse(defined(args))) })),
   );
 
   server.registerTool(

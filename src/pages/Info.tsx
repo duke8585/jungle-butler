@@ -28,7 +28,8 @@ export function InfoPage() {
               <strong>Every Nth time</strong> — triggers after N completions of another task (e.g. fertilize with every 3rd watering).
             </li>
             <li>
-              <strong>Winter factor</strong> — stretches day-based intervals automatically in winter (Oct–Mar, 1.5× by default).
+              <strong>Winter factor</strong> — stretches day-based intervals automatically in winter. Which months count as winter and by how much is set for
+              the whole household under Settings → Seasons. Fertilizing set to every Nth watering stretches with the watering.
             </li>
           </ul>
         </section>

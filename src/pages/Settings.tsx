@@ -1,12 +1,13 @@
 import { type FormEvent, useState } from "react";
-import { type ArchivedResponse, type HomeResponse, type MeResponse, RoomCreateSchema, RoomPatchSchema } from "../../shared/api";
-import type { Room } from "../../shared/model";
+import { type ArchivedResponse, type HomeResponse, type MeResponse, RoomCreateSchema, RoomPatchSchema, type SettingsResponse } from "../../shared/api";
+import type { Room, Settings } from "../../shared/model";
 import { Header } from "../components/Header";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { api, errorText } from "../lib/api";
 import { refreshAll, useResource } from "../lib/resource";
 import { moveRoom } from "../lib/rooms";
 import { Link, plantHref } from "../lib/router";
+import { asRange, describeWinter, formatFactor, MONTH_NAMES, monthRange } from "../lib/seasons";
 import { THEMES, useTheme } from "../lib/theme";
 import { showToast } from "../lib/toast";
 import { parseForm } from "../lib/validate";
@@ -127,9 +128,79 @@ function AddRoom() {
   );
 }
 
+const WINTER_FACTORS = [1, 1.25, 1.5, 2, 2.5];
+const EXAMPLE_DAYS = 10;
+const MONTH_OPTIONS = MONTH_NAMES.map((name, i) => (
+  <option key={name} value={i + 1}>
+    {name}
+  </option>
+));
+
+function Seasons({ settings }: { settings: Settings }) {
+  const stored = asRange(settings.winterMonths);
+  const [start, setStart] = useState(stored?.start ?? 11);
+  const [end, setEnd] = useState(stored?.end ?? 2);
+  const [winter, setWinter] = useState(settings.factors.winter);
+  const [busy, setBusy] = useState(false);
+  const months = monthRange(start, end);
+  const changed = months.join() !== settings.winterMonths.join() || winter !== settings.factors.winter;
+  const factors = WINTER_FACTORS.includes(settings.factors.winter) ? WINTER_FACTORS : [...WINTER_FACTORS, settings.factors.winter].sort((a, b) => a - b);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    if (await guarded(() => api("/settings", { method: "PATCH", json: { winterMonths: months, factors: { winter } } }))) showToast("Seasons saved");
+    setBusy(false);
+  };
+
+  return (
+    <form className="card stack" onSubmit={save}>
+      {!stored && (
+        <p className="muted small">
+          Winter is currently {describeWinter(settings.winterMonths)}, set through MCP. Saving here replaces it with one run of months.
+        </p>
+      )}
+      <div className="inline-fields season-months">
+        <label>
+          Winter starts in
+          <select value={start} onChange={(e) => setStart(Number(e.target.value))}>
+            {MONTH_OPTIONS}
+          </select>
+        </label>
+        <label>
+          and ends after
+          <select value={end} onChange={(e) => setEnd(Number(e.target.value))}>
+            {MONTH_OPTIONS}
+          </select>
+        </label>
+      </div>
+      <fieldset className="choices">
+        <legend>In winter, stretch intervals by</legend>
+        <div className="kind-chips">
+          {factors.map((f) => (
+            <button key={f} type="button" className={`chip${winter === f ? " active" : ""}`} aria-pressed={winter === f} onClick={() => setWinter(f)}>
+              {formatFactor(f)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <p className="muted small">
+        For the whole household. Winter is {describeWinter(months)}: water every {EXAMPLE_DAYS} days becomes every{" "}
+        {Math.max(1, Math.round(EXAMPLE_DAYS * winter))} days. Fertilizing set to every Nth watering stretches with it.
+      </p>
+      <div className="row-actions">
+        <button type="submit" className="primary" disabled={busy || !changed}>
+          Save seasons
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function Content({ home }: { home: HomeResponse }) {
   const me = useResource<MeResponse>("/me").data;
   const archived = useResource<ArchivedResponse>("/archived").data?.plants ?? [];
+  const settings = useResource<SettingsResponse>("/settings").data?.settings;
   const [showArchived, setShowArchived] = useState(false);
   const [theme, setTheme] = useTheme();
   const rooms = home.rooms.map((r) => r.room);
@@ -204,6 +275,11 @@ function Content({ home }: { home: HomeResponse }) {
             ))}
           </ul>
         ))}
+
+      <div className="section-head">
+        <h2>Seasons</h2>
+      </div>
+      {settings ? <Seasons key={JSON.stringify(settings)} settings={settings} /> : <p className="muted">Loading</p>}
 
       <div className="section-head">
         <h2>Color scheme</h2>

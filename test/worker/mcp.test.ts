@@ -250,6 +250,8 @@ describe("MCP tools", () => {
       "upsert_room",
       "upsert_plant",
       "upsert_task",
+      "get_settings",
+      "update_settings",
       "get_photo",
       "get_plant_icon",
       "redraw_plant_icon",
@@ -378,6 +380,27 @@ describe("MCP tools", () => {
     expect(withArchived.data.archivedPlants).toEqual([
       { plant: expect.objectContaining({ id: plantId, name: "Big Monstera" }), roomName: "Sunny Kitchen", url: `${TEST_ORIGIN}/plants/${plantId}` },
     ]);
+  });
+
+  it("configures seasons and plant tags", async () => {
+    const token = await connect("alex");
+    expect((await callTool(token, "get_settings")).data.settings).toEqual({
+      timezone: "Europe/Berlin",
+      winterMonths: [1, 2, 3, 10, 11, 12],
+      factors: { summer: 1, winter: 1.5 },
+    });
+    const updated = await callTool(token, "update_settings", { winterMonths: [11, 12, 1, 2], factors: { winter: 2 } });
+    expect(updated.isError).toBeFalsy();
+    expect(updated.data.settings).toMatchObject({ winterMonths: [1, 2, 11, 12], factors: { summer: 1, winter: 2 } });
+    expect((await callTool(token, "update_settings", { factors: { winter: 0 } })).isError).toBe(true);
+
+    const room = await callTool(token, "upsert_room", { name: "Bedroom" });
+    const plant = await callTool(token, "upsert_plant", { roomId: room.data.room.id, name: "Calathea", tags: ["near-radiator", "tropical"] });
+    expect(plant.data.plant.tags).toEqual(["tropical", "near-radiator"]);
+    const retagged = await callTool(token, "upsert_plant", { id: plant.data.plant.id, tags: ["succulent"] });
+    expect(retagged.data.plant.tags).toEqual(["succulent"]);
+    expect((await callTool(token, "upsert_plant", { id: plant.data.plant.id, tags: ["tropical", "succulent"] })).isError).toBe(true);
+    expect((await callTool(token, "upsert_plant", { id: plant.data.plant.id, tags: ["fern"] })).isError).toBe(true);
   });
 
   it("returns clean MCP tool errors for invalid inputs and missing resources", async () => {

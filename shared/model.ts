@@ -47,6 +47,20 @@ export type Trigger = z.infer<typeof TriggerSchema>;
 export const SeasonOverrideSchema = z.strictObject({ summer: z.number().positive().optional(), winter: z.number().positive().optional() });
 export type SeasonOverride = z.infer<typeof SeasonOverrideSchema>;
 
+/** Plant tags are a fixed set, informational only: they do not change due dates. */
+export const CARE_TAGS = ["tropical", "succulent", "water-grown"] as const;
+export const PLACE_TAGS = ["near-radiator"] as const;
+export const PLANT_TAGS = [...CARE_TAGS, ...PLACE_TAGS] as const;
+export type PlantTag = (typeof PLANT_TAGS)[number];
+export const PlantTagSchema = z.enum(PLANT_TAGS);
+const isCareTag = (t: PlantTag): boolean => (CARE_TAGS as readonly string[]).includes(t);
+
+/** A plant has at most one care type and any placement tags. Stored deduplicated, in `PLANT_TAGS` order. */
+export const PlantTagsSchema = z
+  .array(PlantTagSchema)
+  .refine((tags) => tags.filter(isCareTag).length <= 1, `Pick at most one care type (${CARE_TAGS.join(", ")})`)
+  .transform((tags) => PLANT_TAGS.filter((t) => tags.includes(t)));
+
 export type Room = { id: RoomId; name: string; position: number; createdAt: Instant };
 
 export type Plant = {
@@ -55,6 +69,7 @@ export type Plant = {
   name: string;
   species: string | null;
   notes: string | null;
+  tags: PlantTag[];
   /** R2 key of the generated icon, null until one exists. It changes with every new icon, so it doubles as the cache key. */
   iconKey: string | null;
   createdAt: Instant;
@@ -96,6 +111,16 @@ export type Photo = {
 
 export type Settings = {
   timezone: string;
+  /** Calendar months (1-12) that count as winter, sorted. Every other month is summer. */
   winterMonths: readonly number[];
   factors: Record<Season, number>;
 };
+
+export const MonthSchema = z.number().int().min(1).max(12);
+/** Deduplicated and sorted, so the stored value has one spelling. */
+export const WinterMonthsSchema = z
+  .array(MonthSchema)
+  .max(12)
+  .transform((months) => [...new Set(months)].sort((a, b) => a - b));
+/** How much a season stretches day-based intervals. Above 0, so winter never pauses care. */
+export const SeasonFactorSchema = z.number().positive().max(10);
