@@ -226,9 +226,11 @@ curl -si -X POST https://jungle-butler.<your-subdomain>.workers.dev/mcp         
 git pull
 npm ci
 npm test
-npm run db:migrate:stg && npm run deploy:stg    # try staging first
-npm run db:migrate:remote && npm run deploy     # then production
+npm run db:migrate:stg && npm run deploy:stg    # only with env.stg: try staging first
+npm run db:migrate:remote && npm run deploy     # production
 ```
+
+Staging is optional. Without an `env.stg` block in `wrangler.jsonc`, the `:stg` scripts stop with an error instead of falling back to the production config, which would migrate the production D1 and move the production custom domain to a new `jungle-butler-stg` worker.
 
 Always apply migrations before deploying the Worker that needs them. Before a risky migration, note a D1 restore point with `npx wrangler d1 time-travel info <database> -c wrangler.jsonc`.
 
