@@ -8,7 +8,7 @@ It has no sensors: people say what they did, and the app works out what is due n
   <tr>
     <td width="33%"><img src="docs/screenshots/home.jpg" alt="Home: a card per plant that needs care"></td>
     <td width="33%"><img src="docs/screenshots/later.jpg" alt="Later sheet: skip, snooze or add a note"></td>
-    <td width="33%"><img src="docs/screenshots/plant.jpg" alt="Plant page: icon, tasks, timeline"></td>
+    <td width="33%"><img src="docs/screenshots/plant.jpg" alt="Plant page: icon, tags, tasks, timeline"></td>
   </tr>
   <tr>
     <td align="center"><sub>Today</sub></td>
@@ -18,7 +18,7 @@ It has no sensors: people say what they did, and the app works out what is due n
   <tr>
     <td width="33%"><img src="docs/screenshots/task.jpg" alt="Task form: kind chips and three repeat modes"></td>
     <td width="33%"><img src="docs/screenshots/home-dark.jpg" alt="Home in dark mode"></td>
-    <td width="33%"><img src="docs/screenshots/settings.jpg" alt="Settings: color schemes and account"></td>
+    <td width="33%"><img src="docs/screenshots/settings.jpg" alt="Settings: winter months and factor, color schemes"></td>
   </tr>
   <tr>
     <td align="center"><sub>Task</sub></td>
@@ -148,7 +148,7 @@ The short version:
 5. Open the site on your phone, log in, and use Add to Home Screen.
 6. Optionally, add `https://<your-host>/mcp` as a custom connector in claude.ai or Claude Code.
 
-[docs/DEPLOY.md](docs/DEPLOY.md) walks through each step, including a staging copy and a custom domain.
+[docs/DEPLOY.md](docs/DEPLOY.md) walks through each step, including a custom domain and an optional staging copy.
 
 ## License
 
