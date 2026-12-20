@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { User } from "../../shared/user";
 import { createApp } from "../../worker/app";
-import { ICON_MODEL } from "../../worker/icons";
+import { DESCRIBE_MODEL, ICON_MODEL } from "../../worker/icons";
 import { authedRequest, fakeD1, fakeR2, type StoredObject, TEST_LOGINS, TEST_SECRET } from "./fakes";
 
 let now: Date;
@@ -376,40 +376,83 @@ describe("plant icons", () => {
   const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   const JPEG_2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9]);
   const b64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
-  let run: ReturnType<typeof vi.fn>;
+  const said = (content: string) => ({ choices: [{ message: { content } }] });
+  type ModelCall = (input: unknown) => Promise<unknown>;
+  let describeRun: Mock<ModelCall>;
+  let run: Mock<(model: string, input: unknown) => Promise<unknown>>;
+  let draw: Mock<ModelCall>;
 
   beforeEach(() => {
-    run = vi.fn(async () => ({ image: b64(JPEG) }));
+    describeRun = vi.fn<ModelCall>(async () => said("Large split leaves on thick stems."));
+    draw = vi.fn<ModelCall>(async () => ({ image: b64(JPEG) }));
+    run = vi.fn((model: string, input: unknown) => (model === DESCRIBE_MODEL ? describeRun(input) : draw(input)));
     env.AI = { run };
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   const iconKeyOf = async (plantId: string) => (await api("GET", `/plants/${plantId}`)).json.plant.iconKey as string | null;
+  const plantOf = async (plantId: string) => (await api("GET", `/plants/${plantId}`)).json.plant;
   const drain = () => Promise.all(background.splice(0));
+  const promptsDrawn = () =>
+    Promise.all(
+      draw.mock.calls.map(async ([input]) => {
+        const { body, contentType } = (input as { multipart: { body: ReadableStream; contentType: string } }).multipart;
+        return (await new Response(body, { headers: { "content-type": contentType } }).formData()).get("prompt");
+      }),
+    );
 
-  it("draws an icon after a plant is created, with the species when there is one, else the name", async () => {
+  it("describes a new plant once, stores the description and draws from species and description", async () => {
     const room = await create("/rooms", { name: "Hall" });
-    const monstera = await create("/plants", { roomId: room.id, name: "Big one", species: "Monstera deliciosa" });
+    const monstera = await create("/plants", { roomId: room.id, name: "Big one (Fensterblatt)", species: "Monstera deliciosa", notes: "In a red pot." });
     const basil = await create("/plants", { roomId: room.id, name: "Basil" });
     await drain();
 
-    expect(run).toHaveBeenCalledWith(ICON_MODEL, {
-      prompt:
-        "A single Monstera deliciosa houseplant in a small round terracotta pot, cute flat vector sticker illustration, soft muted greens, clean thick outlines, centered, plain warm cream background, no text, no shadow",
-      steps: 6,
-    });
-    expect(run.mock.calls.map((c) => c[1].prompt)).toContainEqual(expect.stringContaining("A single Basil houseplant"));
+    expect(run).toHaveBeenCalledWith(DESCRIBE_MODEL, expect.objectContaining({ messages: expect.any(Array) }));
+    expect(JSON.stringify(describeRun.mock.calls[0])).toContain("Notes: In a red pot.");
+    expect(run).toHaveBeenCalledWith(ICON_MODEL, expect.objectContaining({ multipart: expect.any(Object) }));
+    const prompts = await promptsDrawn();
+    expect(prompts).toContainEqual(
+      "Cute flat vector sticker illustration of one Big one (Monstera deliciosa) houseplant. Large split leaves on thick stems. Clean thick outlines, the plant's true colours, centered, plain warm cream background, no text, no shadow",
+    );
+    expect(prompts).toContainEqual(expect.stringContaining("of one Basil houseplant."));
     for (const plant of [monstera, basil]) {
-      const key = (await iconKeyOf(plant.id)) as string;
-      expect(key).toMatch(new RegExp(`^icons/${plant.id}/[0-9a-f]{8}\\.jpg$`));
-      expect(objects.get(key)?.bytes).toEqual(JPEG);
-      expect(objects.get(key)?.contentType).toBe("image/jpeg");
+      const stored = await plantOf(plant.id);
+      expect(stored.appearance).toBe("Large split leaves on thick stems.");
+      expect(stored.iconKey).toMatch(new RegExp(`^icons/${plant.id}/[0-9a-f]{8}\\.jpg$`));
+      expect(objects.get(stored.iconKey)?.bytes).toEqual(JPEG);
+      expect(objects.get(stored.iconKey)?.contentType).toBe("image/jpeg");
     }
+  });
+
+  it("draws from the species alone when the description fails, and leaves the appearance empty", async () => {
+    describeRun.mockRejectedValueOnce(new Error("boom"));
+    const room = await create("/rooms", { name: "Hall" });
+    const plant = await create("/plants", { roomId: room.id, name: "Ivy", species: "Hedera helix" });
+    await drain();
+    expect(await promptsDrawn()).toEqual([expect.stringContaining("of one Ivy (Hedera helix) houseplant. Clean thick outlines")]);
+    expect((await plantOf(plant.id)).appearance).toBeNull();
+    expect(await iconKeyOf(plant.id)).not.toBeNull();
+  });
+
+  it("New icon keeps an edited appearance, and an emptied one is described again", async () => {
+    const { plant } = await household();
+    await drain();
+    await api("PATCH", `/plants/${plant.id}`, { appearance: "Tiny cactus in a blue cup" });
+    describeRun.mockClear();
+    await api("POST", `/plants/${plant.id}/icon`);
+    expect(describeRun).not.toHaveBeenCalled();
+    expect((await promptsDrawn()).at(-1)).toContain("houseplant. Tiny cactus in a blue cup. Clean");
+
+    await api("PATCH", `/plants/${plant.id}`, { appearance: "" });
+    describeRun.mockResolvedValueOnce(said("Round grey pads."));
+    await api("POST", `/plants/${plant.id}/icon`);
+    expect(describeRun).toHaveBeenCalledTimes(1);
+    expect((await plantOf(plant.id)).appearance).toBe("Round grey pads.");
   });
 
   it("creates the plant even when the model throws or returns no image", async () => {
     const room = await create("/rooms", { name: "Hall" });
-    run.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({});
+    draw.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({});
     const a = await create("/plants", { roomId: room.id, name: "A" });
     const b = await create("/plants", { roomId: room.id, name: "B" });
     await drain();
@@ -433,14 +476,14 @@ describe("plant icons", () => {
     await api("PATCH", `/plants/${plant.id}`, { name: "Renamed", species: "Other" });
     await drain();
     expect(await iconKeyOf(plant.id)).toBe(before);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(draw).toHaveBeenCalledTimes(1);
   });
 
   it("POST /plants/:id/icon replaces the icon and deletes the old object", async () => {
     const { plant } = await household();
     await drain();
     const first = (await iconKeyOf(plant.id)) as string;
-    run.mockResolvedValueOnce({ image: b64(JPEG_2) });
+    draw.mockResolvedValueOnce({ image: b64(JPEG_2) });
 
     const res = await api("POST", `/plants/${plant.id}/icon`);
     expect(res.status).toBe(200);
@@ -455,7 +498,7 @@ describe("plant icons", () => {
     const { plant } = await household();
     await drain();
     const first = (await iconKeyOf(plant.id)) as string;
-    run.mockResolvedValueOnce({});
+    draw.mockResolvedValueOnce({});
     const res = await api("POST", `/plants/${plant.id}/icon`);
     expect(res.status).toBe(503);
     expect(res.json.error).toBe("icon_unavailable");
@@ -468,7 +511,7 @@ describe("plant icons", () => {
     expect((await api("POST", "/plants/nope/icon", undefined, null)).status).toBe(401);
   });
 
-  it("POST /icons/backfill draws for active plants without an icon and counts the rest", async () => {
+  it("POST /icons/backfill draws for active plants without an icon or appearance and counts the rest", async () => {
     const room = await create("/rooms", { name: "Hall" });
     const have = await create("/plants", { roomId: room.id, name: "Has" });
     await drain();
@@ -480,13 +523,13 @@ describe("plant icons", () => {
     await drain();
     sqlite.exec("UPDATE plants SET icon_key = NULL WHERE name IN ('Ada', 'Bob', 'Gone')");
     objects.clear();
-    run.mockClear();
-    run.mockResolvedValueOnce({ image: b64(JPEG) }).mockResolvedValueOnce({});
+    draw.mockClear();
+    draw.mockResolvedValueOnce({ image: b64(JPEG) }).mockResolvedValueOnce({});
 
     const res = await api("POST", "/icons/backfill");
     expect(res.status).toBe(200);
     expect(res.json).toEqual({ generated: 1, unavailable: 1, skipped: 1 });
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(draw).toHaveBeenCalledTimes(2);
     expect(await iconKeyOf(have.id)).not.toBeNull();
     expect(await iconKeyOf(a.id)).not.toBeNull();
     expect(await iconKeyOf(b.id)).toBeNull();

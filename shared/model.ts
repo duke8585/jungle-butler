@@ -70,6 +70,8 @@ export type Plant = {
   species: string | null;
   notes: string | null;
   tags: PlantTag[];
+  /** What the plant looks like, in plain visual words, for its icon. Null until the first icon describes it. */
+  appearance: string | null;
   /** R2 key of the generated icon, null until one exists. It changes with every new icon, so it doubles as the cache key. */
   iconKey: string | null;
   createdAt: Instant;

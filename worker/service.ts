@@ -336,7 +336,7 @@ export async function createPlant(
   env: IconEnv,
   waitUntil: (p: Promise<unknown>) => void,
   now: () => Date,
-  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: PlantTag[] },
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: PlantTag[]; appearance?: string | null },
 ): Promise<Plant> {
   if (!(await repo.getRoom(env.DB, input.roomId))) throw new ServiceError(400, "unknown_room");
   const plant = await repo.createPlant(env.DB, stamp(now), input);
@@ -348,7 +348,15 @@ export async function patchPlant(
   db: D1Database,
   now: () => Date,
   id: PlantId,
-  input: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; tags?: PlantTag[]; archived?: boolean },
+  input: {
+    roomId?: RoomId;
+    name?: string;
+    species?: string | null;
+    notes?: string | null;
+    tags?: PlantTag[];
+    appearance?: string | null;
+    archived?: boolean;
+  },
 ): Promise<Plant> {
   const { archived, ...patch } = input;
   if (patch.roomId && !(await repo.getRoom(db, patch.roomId))) throw new ServiceError(400, "unknown_room");

@@ -42,9 +42,9 @@ It has no sensors: people say what they did, and the app works out what is due n
 
 3. **Plants can carry tags**, picked from a fixed set in the plant form: one care type (Tropical, Succulent, Grows in water) and a placement (Near a radiator). Tags are labels only; they do not change due dates.
 4. **Each plant has a timeline** of who did what and when. Notes can carry up to 4 photos, picked from the photo library or taken with the camera, resized in the browser and stored privately in R2.
-5. **Each plant gets a generated sticker icon** (Workers AI, FLUX schnell). "New icon" on the plant page draws another one.
+5. **Each plant gets a generated sticker icon.** A text model (Workers AI, gpt-oss-120b) first writes one sentence about what the plant looks like, from its name, species and notes, for example "trailing thin reddish stems with small heart-shaped leaves, in a white hanging pot". That sentence is stored with the plant, and FLUX.2 klein draws the icon from the species plus the sentence. Edit plant → "Looks like (for the icon)" corrects the sentence; saving does not redraw, "New icon" on the plant page does, and it keeps your sentence. Empty the field to have the plant described again.
 6. **Shared, not personal.** Everyone in the household sees and edits the same rooms, plants and timeline. Every event records who logged it.
-7. **AI clients get the same operations over MCP** at `/mcp`: `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant` (including `tags`), `upsert_task` (including `seasonOverride`), `get_settings`, `update_settings` (winter months and season factors), `get_photo`, `get_plant_icon`, `redraw_plant_icon`. A write made through MCP is attributed to the person who approved the connection. Example: you tell Claude "I watered everything in the kitchen" and it logs those tasks for you.
+7. **AI clients get the same operations over MCP** at `/mcp`: `whoami`, `list_plants`, `list_due`, `plant_timeline`, `log_event`, `delete_event`, `upsert_room`, `upsert_plant` (including `tags` and `appearance`), `upsert_task` (including `seasonOverride`), `get_settings`, `update_settings` (winter months and season factors), `get_photo`, `get_plant_icon`, `redraw_plant_icon`. A write made through MCP is attributed to the person who approved the connection. Example: you tell Claude "I watered everything in the kitchen" and it logs those tasks for you.
 8. **Two-tap delete.** The red `✕` on tasks and timeline entries arms on the first tap (`Remove?` / `Delete?` for 3 seconds) and acts on the second. Removing a task keeps its history; deleting a timeline entry also deletes its photos and recalculates due dates.
 
 Not built yet: the daily Web Push digest described in [DESIGN.md](DESIGN.md).
@@ -105,7 +105,7 @@ worker/          Cloudflare Worker
 ├── service.ts   household operations, shared by /api and /mcp
 ├── mcp.ts       MCP tool definitions
 ├── repo.ts      D1 queries
-└── icons.ts     Workers AI icon generation into R2
+└── icons.ts     Workers AI plant description and icon generation into R2
 shared/          types and due-date logic used by both sides
 src/             React PWA (pages/, components/, lib/)
 sw/              service worker (offline shell, updates)

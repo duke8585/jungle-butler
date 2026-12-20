@@ -253,6 +253,13 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
           .describe(
             `The plant's full tag list, replacing the current one; [] clears it. At most one care type (${CARE_TAGS.join(", ")}) plus placement tags (${PLACE_TAGS.join(", ")}). Informational only.`,
           ),
+        appearance: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            "What the plant looks like, in plain visual words (leaf shape and colours, growth habit, pot or glass), max ~45 words. The icon is drawn from it. Null or blank clears it, and the next icon describes the plant again from name, species and notes.",
+          ),
         archived: z.boolean().optional().describe("Only when updating: true archives the plant, false restores it."),
       }),
       annotations: WRITE,
@@ -371,7 +378,8 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
   server.registerTool(
     "redraw_plant_icon",
     {
-      description: "Draw a fresh sticker icon for a plant via Workers AI, replacing the previous icon.",
+      description:
+        "Draw a fresh sticker icon for a plant via Workers AI from its species and appearance, replacing the previous icon. To fix a wrong-looking icon, first correct the appearance with upsert_plant, then redraw.",
       inputSchema: z.object({
         plantId: z.string().min(1).describe("The plant id."),
       }),

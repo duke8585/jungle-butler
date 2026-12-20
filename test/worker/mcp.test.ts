@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "../../shared/user";
+import { DESCRIBE_MODEL, ICON_MODEL } from "../../worker/icons";
 import worker, { mcpApi } from "../../worker/index";
 import { b64url } from "../../worker/session";
 import { type AuthedInit, authedRequest, fakeD1, fakeR2, oauthBindings, type StoredObject, TEST_LOGINS, TEST_ORIGIN, TEST_SECRET } from "./fakes";
@@ -292,7 +293,9 @@ describe("MCP tools", () => {
 
     // Create a plant (triggers background icon generation) and verify URL
     const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-    const run = vi.fn(async () => ({ image: btoa(String.fromCharCode(...JPEG)) }));
+    const run = vi.fn(async (model: string) =>
+      model === DESCRIBE_MODEL ? { choices: [{ message: { content: "Split leaves." } }] } : { image: btoa(String.fromCharCode(...JPEG)) },
+    );
     env.AI = { run };
     const created = await callTool(token, "upsert_plant", { roomId, name: "Monstera", species: "Monstera deliciosa", notes: "Porous clay pot" });
     expect(created.isError).toBeFalsy();
@@ -300,7 +303,9 @@ describe("MCP tools", () => {
     expect(created.data.url).toBe(`${TEST_ORIGIN}/plants/${plantId}`);
     expect(created.data.addPhotoUrl).toBe(`${TEST_ORIGIN}/plants/${plantId}?photo=1`);
     await drain();
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([DESCRIBE_MODEL, ICON_MODEL]);
+    const described = await callTool(token, "upsert_plant", { id: plantId, appearance: "Big split leaves, white marbling" });
+    expect(described.data.plant.appearance).toBe("Big split leaves, white marbling");
 
     // Fetch and redraw the plant icon over MCP
     const fetchedIcon = await callTool(token, "get_plant_icon", { plantId });
