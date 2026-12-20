@@ -52,6 +52,7 @@ export const PlantCreateSchema = z.strictObject({
   species: optionalText.optional(),
   notes: optionalText.optional(),
   tags: PlantTagsSchema.optional(),
+  appearance: optionalText.optional(),
 });
 export const PlantPatchSchema = nonEmpty(PlantCreateSchema.partial().extend({ archived: z.boolean().optional() }));
 

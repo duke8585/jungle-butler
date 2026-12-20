@@ -49,6 +49,7 @@ const PlantRow = z
     species: z.string().nullable(),
     notes: z.string().nullable(),
     tags: z.string().transform((s) => PlantTagsSchema.parse(JSON.parse(s))),
+    appearance: z.string().nullable(),
     icon_key: z.string().nullable(),
     created_at: InstantSchema,
     archived_at: InstantSchema.nullable(),
@@ -61,6 +62,7 @@ const PlantRow = z
       species: r.species,
       notes: r.notes,
       tags: r.tags,
+      appearance: r.appearance,
       iconKey: r.icon_key,
       createdAt: r.created_at,
       archivedAt: r.archived_at,
@@ -203,7 +205,7 @@ export async function updateSettings(
 }
 
 const ROOM = "id, name, position, created_at";
-const PLANT = "id, room_id, name, species, notes, tags, icon_key, created_at, archived_at";
+const PLANT = "id, room_id, name, species, notes, tags, appearance, icon_key, created_at, archived_at";
 const TASK = "id, plant_id, kind, trigger, fixed, every_days, every_nth, of_task_id, start_date, active_until, season_factor_override, created_at, archived_at";
 const EVENT = "id, plant_id, task_id, kind, snooze_until, note, by_user, at";
 const PHOTO = "id, event_id, r2_key, width, height, bytes, created_at";
@@ -269,18 +271,19 @@ export async function updateRoom(db: D1Database, id: RoomId, patch: { name?: str
 export async function createPlant(
   db: D1Database,
   now: Instant,
-  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: readonly PlantTag[] },
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: readonly PlantTag[]; appearance?: string | null },
 ): Promise<Plant> {
   const id = crypto.randomUUID();
   await run(
     db,
-    "INSERT INTO plants (id, room_id, name, species, notes, tags, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    "INSERT INTO plants (id, room_id, name, species, notes, tags, appearance, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     id,
     input.roomId,
     input.name,
     input.species ?? null,
     input.notes ?? null,
     JSON.stringify(input.tags ?? []),
+    input.appearance ?? null,
     now,
   );
   return (await getPlant(db, id as PlantId))!;
@@ -289,7 +292,15 @@ export async function createPlant(
 export async function updatePlant(
   db: D1Database,
   id: PlantId,
-  patch: { roomId?: RoomId; name?: string; species?: string | null; notes?: string | null; tags?: readonly PlantTag[]; archivedAt?: Instant | null },
+  patch: {
+    roomId?: RoomId;
+    name?: string;
+    species?: string | null;
+    notes?: string | null;
+    tags?: readonly PlantTag[];
+    appearance?: string | null;
+    archivedAt?: Instant | null;
+  },
 ): Promise<Plant | null> {
   await update(db, "plants", id, {
     room_id: patch.roomId,
@@ -297,12 +308,14 @@ export async function updatePlant(
     species: patch.species,
     notes: patch.notes,
     tags: patch.tags === undefined ? undefined : JSON.stringify(patch.tags),
+    appearance: patch.appearance,
     archived_at: patch.archivedAt,
   });
   return getPlant(db, id);
 }
 
 export const setPlantIcon = (db: D1Database, id: PlantId, iconKey: string) => update(db, "plants", id, { icon_key: iconKey });
+export const setPlantAppearance = (db: D1Database, id: PlantId, appearance: string) => update(db, "plants", id, { appearance });
 
 const triggerColumns = (t: Trigger) =>
   t.type === "every_nth"

@@ -18,13 +18,15 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
   const [species, setSpecies] = useState(plant?.species ?? "");
   const [notes, setNotes] = useState(plant?.notes ?? "");
   const [tags, setTags] = useState<PlantTag[]>(plant?.tags ?? []);
+  const [appearance, setAppearance] = useState(plant?.appearance ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const room = roomId || rooms[0]?.id || "";
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const input = { roomId: room, name, species, notes, tags };
+    // A new plant has no field: its first icon writes the appearance.
+    const input = plant ? { roomId: room, name, species, notes, tags, appearance } : { roomId: room, name, species, notes, tags };
     const parsed = parseForm(plant ? PlantPatchSchema : PlantCreateSchema, input);
     if (!parsed.ok) return setError(parsed.error);
     setBusy(true);
@@ -116,6 +118,22 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
         Notes (optional)
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Bright light, no direct sun" />
       </label>
+      {plant && (
+        <label>
+          Looks like (for the icon)
+          <textarea
+            value={appearance}
+            onChange={(e) => setAppearance(e.target.value)}
+            rows={3}
+            maxLength={2000}
+            placeholder="Large split leaves with white marbling, in a red pot"
+          />
+          <small className="muted">
+            The icon is drawn from this. Saving does not redraw: tap New icon on the plant page. Leave it empty to have it described again from name, species
+            and notes.
+          </small>
+        </label>
+      )}
       {error && <p className="err">{error}</p>}
       <div className="row-actions">
         <button type="submit" className="primary" disabled={busy || rooms.length === 0}>

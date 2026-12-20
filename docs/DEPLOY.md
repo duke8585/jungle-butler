@@ -155,7 +155,7 @@ npm run db:migrate:remote   # production
 npm run db:migrate:stg      # staging
 ```
 
-`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. `migrations/0002_plant_icon.sql` adds the column that points a plant at its icon. `migrations/0003_task_schedule.sql` adds task `start_date` and the `fixed` flag for fixed-rhythm schedules. `migrations/0004_photos.sql` adds the `photos` table for private timeline photos stored in R2. `migrations/0005_plant_tags.sql` adds the plant `tags` column (empty for existing plants). Winter months and season factors start as October to March at 1.5× and are changed in the app under Settings → Seasons. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
+`migrations/0001_init.sql` creates the household's tables and one `settings` row with timezone `UTC`. `migrations/0002_plant_icon.sql` adds the column that points a plant at its icon. `migrations/0003_task_schedule.sql` adds task `start_date` and the `fixed` flag for fixed-rhythm schedules. `migrations/0004_photos.sql` adds the `photos` table for private timeline photos stored in R2. `migrations/0005_plant_tags.sql` adds the plant `tags` column (empty for existing plants). `migrations/0006_plant_appearance.sql` adds the plant `appearance` column (empty for existing plants until their icon is redrawn, see "Plant icons"). Winter months and season factors start as October to March at 1.5× and are changed in the app under Settings → Seasons. Set the household's timezone before relying on due dates, because "today" is computed in it: `npx wrangler d1 execute DB --remote -c wrangler.jsonc --command "UPDATE settings SET timezone = 'Europe/Berlin'"`. `seed/seed.sql` is a demo household for local development (`npm run db:seed`); run `npm run db:seed:remote` only on a deployment that should start with that demo data, since it also sets the timezone to Europe/Berlin. D1 records applied migrations by file name, so rerunning only applies new ones.
 
 ## 7. Deploy
 
@@ -190,11 +190,17 @@ Sessions are cookies on the host, so everyone logs in once more on the new domai
 
 ## Plant icons
 
-Each plant gets a picture drawn by Workers AI (`@cf/black-forest-labs/flux-1-schnell`) through the `AI` binding, stored as a JPEG of about 1024px in the R2 bucket under `icons/<plant id>/<version>.jpg`. Workers AI usage is billed to the account. The binding needs no secret; the Worker config only has to declare it.
+Each plant gets a picture made in two Workers AI calls through the `AI` binding:
 
-- A new plant is drawn after it is created, so creating stays fast. Until the picture exists, and when drawing fails, the plant shows its task emoji on a coloured tile.
-- The plant page has a "New icon" button that draws another picture and deletes the old one. Renaming a plant or changing its species does not redraw.
-- Plants that existed before icons (or that failed to draw) are filled in by one call while logged in: in the browser console of the app, `await fetch('/api/icons/backfill', { method: 'POST' }).then(r => r.json())`. It draws one plant at a time and answers `{ generated, unavailable, skipped }`; run it again for the `unavailable` ones. It is safe to repeat.
+1. `@cf/openai/gpt-oss-120b` describes what the plant looks like in one sentence, from its name, species and notes (leaf shape and colours, growth habit, pot or glass). The sentence is stored in `plants.appearance`. This runs only when the plant has no appearance yet.
+2. `@cf/black-forest-labs/flux-2-klein-9b` draws a sticker from the species and the appearance. The JPEG (1024px) is stored in the R2 bucket under `icons/<plant id>/<version>.jpg`.
+
+Workers AI usage is billed to the account: about $0.015 per icon for klein-9b, plus a fraction of a cent for the description. The binding needs no secret; the Worker config only has to declare it.
+
+- A new plant is described and drawn after it is created, so creating stays fast. Until the picture exists, and when drawing fails, the plant shows its task emoji on a coloured tile. If only the description fails, the icon is drawn from the species alone and the appearance stays empty.
+- The plant page has a "New icon" button that draws another picture from the stored appearance and deletes the old one. Renaming a plant or changing its species or notes does not redraw or re-describe.
+- Edit plant → "Looks like (for the icon)" changes the appearance (MCP: `upsert_plant` `appearance`). Saving does not redraw; tap "New icon". An emptied field is described again at the next "New icon".
+- Plants without an icon or without an appearance (plants drawn before migration 0006, or that failed) are filled in by one call while logged in: in the browser console of the app, `await fetch('/api/icons/backfill', { method: 'POST' }).then(r => r.json())`. It describes and draws one plant at a time, replacing the old icon, and answers `{ generated, unavailable, skipped }`; run it again for the `unavailable` ones. It is safe to repeat. After upgrading to 0006, this redraws every existing plant once (about 15 seconds per plant, so keep the tab open).
 - Without the `ai` binding (local dev usually cannot reach Workers AI) nothing is generated and nothing breaks.
 
 ## 8. Connect an AI client over MCP

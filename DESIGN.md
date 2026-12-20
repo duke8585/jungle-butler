@@ -135,20 +135,20 @@ The MCP server lives at `/mcp`, protected by `@cloudflare/workers-oauth-provider
 
 Tools:
 
-| tool                | does                                                                |
-| ------------------- | ------------------------------------------------------------------- |
-| `whoami`            | Logged-in member and all household members.                         |
-| `list_plants`       | Rooms, active plants, tasks with next due dates, and recent notes.  |
-| `list_due`          | Tasks due within a window, overdue first.                           |
-| `plant_timeline`    | One plant's tasks and event timeline, newest first.                 |
-| `log_event`         | Record done, skip, snooze or a note as the logged-in member.        |
-| `delete_event`      | Delete a timeline event; due dates recalculate without it.          |
-| `upsert_room`       | Create, rename or reorder a room.                                   |
-| `upsert_plant`      | Create, edit, archive or restore a plant; returns its app URL.      |
-| `upsert_task`       | Create, edit, archive or restore a task and its trigger/start date. |
-| `get_plant_icon`    | Return a plant's generated sticker icon as MCP image content.       |
-| `redraw_plant_icon` | Regenerate a plant's sticker icon via Workers AI.                   |
-| `get_photo`         | One timeline photo as image content (step 6).                       |
+| tool                | does                                                                  |
+| ------------------- | --------------------------------------------------------------------- |
+| `whoami`            | Logged-in member and all household members.                           |
+| `list_plants`       | Rooms, active plants, tasks with next due dates, and recent notes.    |
+| `list_due`          | Tasks due within a window, overdue first.                             |
+| `plant_timeline`    | One plant's tasks and event timeline, newest first.                   |
+| `log_event`         | Record done, skip, snooze or a note as the logged-in member.          |
+| `delete_event`      | Delete a timeline event; due dates recalculate without it.            |
+| `upsert_room`       | Create, rename or reorder a room.                                     |
+| `upsert_plant`      | Create, edit, archive or restore a plant; returns its app URL.        |
+| `upsert_task`       | Create, edit, archive or restore a task and its trigger/start date.   |
+| `get_plant_icon`    | Return a plant's generated sticker icon as MCP image content.         |
+| `redraw_plant_icon` | Regenerate a plant's sticker icon via Workers AI from its appearance. |
+| `get_photo`         | One timeline photo as image content (step 6).                         |
 
 ## Stack
 

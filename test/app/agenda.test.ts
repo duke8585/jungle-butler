@@ -13,6 +13,7 @@ const plant = (id: string, roomId: string): Plant => ({
   roomId: roomId as RoomId,
   name: id,
   species: null,
+  appearance: null,
   notes: null,
   tags: [],
   iconKey: null,
