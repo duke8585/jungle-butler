@@ -6,7 +6,7 @@ import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
 import { ago, dueLabel, longDate } from "../lib/format";
 import { buildJournal, type ComingRow, type DueCard, dueText, greeting, lede } from "../lib/journal";
-import { doneLabel, isKnownKind, kindIcon } from "../lib/kinds";
+import { doneLabel } from "../lib/kinds";
 import { photoSrc } from "../lib/photos";
 import { useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
@@ -39,7 +39,6 @@ function Card({ card, onLater }: { card: DueCard; onLater: () => void }) {
           aria-label={`${done}: ${plant.name}`}
           onClick={() => void logEvent({ kind: "done", plantId: plant.id, taskId: task.id }, `${plant.name}: ${task.kind} done`)}
         >
-          {isKnownKind(task.kind) && `${kindIcon(task.kind)} `}
           {done}
         </button>
         <button type="button" aria-label={`Later: skip, snooze or note for ${plant.name}`} onClick={onLater}>
