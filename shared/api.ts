@@ -31,7 +31,13 @@ export type HomeResponse = {
 export type PlantResponse = { today: LocalDate; plant: Plant; tasks: TaskView[]; timeline: CareEvent[]; photos: Photo[] };
 export type ArchivedResponse = { plants: { plant: Plant; roomName: string | null }[] };
 export type SettingsResponse = { settings: Settings };
-export type MeResponse = { user: string; provider: "google" | "github" | "dev" | null; linkedProviders: ("google" | "github")[] };
+export type MeResponse = {
+  user: string;
+  provider: "google" | "github" | "dev" | null;
+  linkedProviders: ("google" | "github")[];
+  /** The deployment's source repository (REPO_URL), or null when not configured. */
+  repoUrl: string | null;
+};
 
 const name = z.string().trim().min(1).max(100);
 /** Blank means no value: the form can send an emptied field as it is. */

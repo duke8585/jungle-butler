@@ -11,7 +11,7 @@ Cloudflare account
 │   ├── R2  PHOTOS    -> jungle-butler-photos     icons/<plant>/<v>.jpg, timeline photos
 │   ├── KV  OAUTH_KV  -> jungle-butler-oauth      MCP clients, grants, tokens
 │   ├── AI  AI                                    plant icons (optional)
-│   ├── vars          LOGINS, MCP_RESOURCE        in wrangler.jsonc (gitignored)
+│   ├── vars          LOGINS, MCP_RESOURCE, REPO_URL  in wrangler.jsonc (gitignored)
 │   └── secrets       SESSION_SECRET, GOOGLE_*, GITHUB_*   via wrangler secret put
 └── Worker jungle-butler-stg    optional staging copy with its own D1, R2, KV (env.stg)
 
@@ -78,6 +78,7 @@ Replace every `<...>` value:
 | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `vars.LOGINS`                 | the household members, see step 3                                                                    |
 | `vars.MCP_RESOURCE`           | `https://jungle-butler.<your-subdomain>.workers.dev/mcp`. MCP tokens are bound to this exact URL     |
+| `vars.REPO_URL`               | optional: the source repository, linked by a GitHub icon at the right of the top bar                 |
 | `kv_namespaces[0].id`         | the KV id from step 1                                                                                |
 | `d1_databases[0].database_id` | the D1 id from step 1                                                                                |
 | `r2_buckets[0].bucket_name`   | the bucket name, if you chose another one                                                            |

@@ -136,7 +136,7 @@ Cloudflare account
     ├── R2  jungle-butler-photos      plant icons and timeline photos
     ├── KV  jungle-butler-oauth       MCP OAuth grants and tokens
     ├── AI  binding                   plant icons (optional)
-    ├── vars     LOGINS, MCP_RESOURCE
+    ├── vars     LOGINS, MCP_RESOURCE, REPO_URL
     └── secrets  SESSION_SECRET, GOOGLE_*, GITHUB_*
 ```
 

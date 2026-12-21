@@ -22,7 +22,14 @@ import * as service from "./service";
 import type { AuthProvider } from "./session";
 
 /** AI is optional: without the binding (local dev, forks) plants simply keep their fallback avatar. */
-export type Bindings = { ASSETS: Fetcher; DB: D1Database; PHOTOS: R2Bucket; AI?: Ai } & AuthEnv;
+export type Bindings = {
+  ASSETS: Fetcher;
+  DB: D1Database;
+  PHOTOS: R2Bucket;
+  AI?: Ai;
+  /** Optional link to the source repository, shown as a GitHub icon in the top bar (wrangler.jsonc vars). */
+  REPO_URL?: string;
+} & AuthEnv;
 export type Env = { Bindings: Bindings; Variables: { user: User; provider: AuthProvider | null } };
 
 async function body<S extends z.ZodType>(c: Context<Env>, schema: S): Promise<z.infer<S>> {
@@ -63,7 +70,12 @@ export function createApp(now: () => Date = () => new Date()) {
 
   app.get("/me", (c) => {
     const user = c.get("user");
-    return c.json({ user, provider: c.get("provider"), linkedProviders: linkedProviders(c.env, user) } satisfies MeResponse);
+    return c.json({
+      user,
+      provider: c.get("provider"),
+      linkedProviders: linkedProviders(c.env, user),
+      repoUrl: c.env.REPO_URL || null,
+    } satisfies MeResponse);
   });
   app.get("/home", async (c) => c.json(await service.getHome(c.env.DB, now)));
   app.get("/settings", async (c) => c.json({ settings: await service.getSettings(c.env.DB) } satisfies SettingsResponse));
