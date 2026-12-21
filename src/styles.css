@@ -814,10 +814,17 @@ input[type="checkbox"] {
   padding-right: 0.5rem;
 }
 
+/* The icon is what identifies the plant, so it gets the room; notes run full width below it. */
 .plant-hero {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   gap: 1rem;
-  align-items: flex-start;
+  align-items: start;
+}
+
+.plant-hero > .hero-notes {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .hero-text {
@@ -1075,17 +1082,17 @@ button.link {
 }
 
 .avatar.xl {
-  width: 4.5rem;
-  height: 4.5rem;
-  border-radius: 20px;
-  font-size: 2.4rem;
+  width: 10rem;
+  height: 10rem;
+  border-radius: 28px;
+  font-size: 5rem;
 }
 
 .avatar.lg {
-  width: 4.875rem;
-  height: 4.875rem;
-  border-radius: 22px;
-  font-size: 2.6rem;
+  width: 6.5rem;
+  height: 6.5rem;
+  border-radius: 24px;
+  font-size: 3.4rem;
 }
 
 .avatar.sm {

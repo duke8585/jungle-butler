@@ -252,7 +252,6 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
               ))}
             </ul>
           )}
-          {plant.notes && <p className="timeline-note">{plant.notes}</p>}
           <button type="button" className="ghost icon-btn" disabled={drawing} aria-label={`New icon: draw another picture of ${plant.name}`} onClick={newIcon}>
             {drawing ? "Drawing…" : "New icon"}
           </button>
@@ -265,6 +264,7 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
             </div>
           )}
         </div>
+        {plant.notes && <p className="timeline-note hero-notes">{plant.notes}</p>}
       </div>
 
       <CareChips plant={plant} taskKinds={tasks.map((t) => t.task.kind)} />
