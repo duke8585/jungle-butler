@@ -30,7 +30,9 @@
       "sam": { "google": "<sam@example.com>" }
     },
     // Public URL of the MCP endpoint, the URL pasted into the AI client. OAuth tokens are bound to it.
-    "MCP_RESOURCE": "https://jungle-butler.<your-subdomain>.workers.dev/mcp"
+    "MCP_RESOURCE": "https://jungle-butler.<your-subdomain>.workers.dev/mcp",
+    // Optional: the source repository, linked by a GitHub icon at the right of the top bar. Leave it out to hide the icon.
+    "REPO_URL": "https://github.com/<you>/jungle-butler"
   },
   // MCP OAuth clients, grants and tokens (workers-oauth-provider).
   // `npx wrangler kv namespace create jungle-butler-oauth` prints the id.
@@ -63,7 +65,8 @@
           "alex": { "google": "<alex@example.com>", "github": "<alex github numeric id>" },
           "sam": { "google": "<sam@example.com>" }
         },
-        "MCP_RESOURCE": "https://jungle-butler-stg.<your-subdomain>.workers.dev/mcp"
+        "MCP_RESOURCE": "https://jungle-butler-stg.<your-subdomain>.workers.dev/mcp",
+        "REPO_URL": "https://github.com/<you>/jungle-butler"
       },
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<stg kv namespace id>" }],
       "d1_databases": [

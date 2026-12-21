@@ -335,7 +335,7 @@ describe("Worker: who may do what", () => {
   });
   it("a third person in LOGINS is a user like the others", async () => {
     env.LOGINS = { ...(env.LOGINS as object), kim: {} };
-    expect(await (await call("/api/me", { as: "kim" })).json()).toEqual({ user: "kim", provider: null, linkedProviders: [] });
+    expect(await (await call("/api/me", { as: "kim" })).json()).toEqual({ user: "kim", provider: null, linkedProviders: [], repoUrl: null });
   });
   it("removing someone from LOGINS ends their session", async () => {
     expect((await call("/api/me", { as: "sam" })).status).toBe(200);
@@ -346,7 +346,7 @@ describe("Worker: who may do what", () => {
     const signedAgo = async (s: number) => `${SESSION_COOKIE}=${await signSession(TEST_SECRET, "sam", Date.now() - s * 1000, "google")}`;
     const fresh = await call("/api/me", { as: null, headers: { cookie: await signedAgo(60) } });
     expect(fresh.headers.get("set-cookie")).toBeNull();
-    expect(await fresh.json()).toEqual({ user: "sam", provider: "google", linkedProviders: ["google", "github"] });
+    expect(await fresh.json()).toEqual({ user: "sam", provider: "google", linkedProviders: ["google", "github"], repoUrl: null });
     for (const path of ["/api/me", "/assets/index-abc.js"]) {
       const old = await call(path, { as: null, headers: { cookie: await signedAgo(2 * 24 * 60 * 60) } });
       expect(old.status).toBe(200);
@@ -364,6 +364,12 @@ describe("Worker: who may do what", () => {
       user: "sam",
       provider: null,
       linkedProviders: ["google", "github"],
+      repoUrl: null,
     });
+  });
+  it("/api/me names the source repository when REPO_URL is set", async () => {
+    (env as { REPO_URL?: string }).REPO_URL = "https://github.com/example/jungle-butler";
+    expect(((await (await call("/api/me", { as: "sam" })).json()) as { repoUrl: string | null }).repoUrl).toBe("https://github.com/example/jungle-butler");
+    delete (env as { REPO_URL?: string }).REPO_URL;
   });
 });
