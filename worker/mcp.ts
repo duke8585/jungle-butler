@@ -253,6 +253,12 @@ export function createJungleServer({ user, members, env, waitUntil, origin, now 
           .describe(
             `The plant's full tag list, replacing the current one; [] clears it. At most one care type (${CARE_TAGS.join(", ")}) plus placement tags (${PLACE_TAGS.join(", ")}). Informational only.`,
           ),
+        care: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe(
+            'How this plant wants each task kind done, keyed by the task kind as its tasks spell it, e.g. {"water": "gauge to opt, refill after min shows 2-3 days", "fertilize": "~2 ml/L Nov-Feb"}. Replaces the whole map; a blank remark drops that kind, {} clears all. Shown on that kind\'s cards in the app. Keep schedules in tasks (e.g. every_nth) and general notes in notes.',
+          ),
         appearance: z
           .string()
           .nullable()

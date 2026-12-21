@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { HomeResponse } from "../../shared/api";
-import type { LocalDate } from "../../shared/model";
+import { kindKey, type LocalDate } from "../../shared/model";
 import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent, useInFlight } from "../lib/actions";
@@ -15,6 +15,7 @@ function Card({ card, onLater }: { card: DueCard; onLater: () => void }) {
   const { plant, room, task } = card;
   const { text, late } = dueText(card);
   const done = doneLabel(task.kind);
+  const how = plant.care[kindKey(task.kind)];
   return (
     <li className="care-card">
       <Link href={plantHref(plant.id)} className="care-head" aria-label={`${plant.name}: open the plant`}>
@@ -26,6 +27,11 @@ function Card({ card, onLater }: { card: DueCard; onLater: () => void }) {
           </span>
         </span>
       </Link>
+      {how && (
+        <p className="care-how">
+          <span>{how}</span>
+        </p>
+      )}
       <div className="care-btns">
         <button
           type="button"

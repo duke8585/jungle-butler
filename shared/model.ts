@@ -61,6 +61,18 @@ export const PlantTagsSchema = z
   .refine((tags) => tags.filter(isCareTag).length <= 1, `Pick at most one care type (${CARE_TAGS.join(", ")})`)
   .transform((tags) => PLANT_TAGS.filter((t) => tags.includes(t)));
 
+/** Task kinds are free text; two spellings that differ only in case or surrounding space are the same kind. */
+export const kindKey = (kind: string): string => kind.trim().toLowerCase();
+
+/**
+ * How this plant wants each kind of task done, keyed by task kind ("water": "gauge to opt, refill after min shows 2-3 days").
+ * Keys go through `kindKey`; blank remarks are dropped, so `{}` clears them all.
+ */
+export const CareSchema = z
+  .record(z.string().trim().min(1).max(100), z.string().trim().max(1000))
+  .transform((care) => Object.fromEntries(Object.entries(care).flatMap(([k, v]) => (v ? [[kindKey(k), v]] : []))));
+export type Care = z.infer<typeof CareSchema>;
+
 export type Room = { id: RoomId; name: string; position: number; createdAt: Instant };
 
 export type Plant = {
@@ -70,6 +82,7 @@ export type Plant = {
   species: string | null;
   notes: string | null;
   tags: PlantTag[];
+  care: Care;
   /** What the plant looks like, in plain visual words, for its icon. Null until the first icon describes it. */
   appearance: string | null;
   /** R2 key of the generated icon, null until one exists. It changes with every new icon, so it doubles as the cache key. */

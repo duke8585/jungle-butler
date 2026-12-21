@@ -1,16 +1,17 @@
 import { type FormEvent, useState } from "react";
 import { PlantCreateSchema, PlantPatchSchema, type PlantResponse } from "../../shared/api";
-import { CARE_TAGS, PLACE_TAGS, type Plant, type PlantTag } from "../../shared/model";
+import { CARE_TAGS, type Care, PLACE_TAGS, type Plant, type PlantTag } from "../../shared/model";
 import { Confirm } from "../components/Confirm";
 import { Header } from "../components/Header";
 import { api, errorText } from "../lib/api";
 import { useHome } from "../lib/home";
+import { careKinds, kindIcon, kindLabel } from "../lib/kinds";
 import { refreshAll, useResource } from "../lib/resource";
 import { navigate, plantHref } from "../lib/router";
 import { TAG_LABEL } from "../lib/tags";
 import { parseForm } from "../lib/validate";
 
-function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string | null }) {
+function Form({ plant, taskKinds = [], defaultRoomId }: { plant?: Plant; taskKinds?: string[]; defaultRoomId: string | null }) {
   const home = useHome();
   const rooms = home?.rooms.map((r) => r.room) ?? [];
   const [name, setName] = useState(plant?.name ?? "");
@@ -18,6 +19,7 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
   const [species, setSpecies] = useState(plant?.species ?? "");
   const [notes, setNotes] = useState(plant?.notes ?? "");
   const [tags, setTags] = useState<PlantTag[]>(plant?.tags ?? []);
+  const [care, setCare] = useState<Care>(plant?.care ?? {});
   const [appearance, setAppearance] = useState(plant?.appearance ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,7 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
   const save = async (e: FormEvent) => {
     e.preventDefault();
     // A new plant has no field: its first icon writes the appearance.
-    const input = plant ? { roomId: room, name, species, notes, tags, appearance } : { roomId: room, name, species, notes, tags };
+    const input = plant ? { roomId: room, name, species, notes, tags, care, appearance } : { roomId: room, name, species, notes, tags };
     const parsed = parseForm(plant ? PlantPatchSchema : PlantCreateSchema, input);
     if (!parsed.ok) return setError(parsed.error);
     setBusy(true);
@@ -118,6 +120,27 @@ function Form({ plant, defaultRoomId }: { plant?: Plant; defaultRoomId: string |
         Notes (optional)
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Bright light, no direct sun" />
       </label>
+      {plant && taskKinds.length + Object.keys(plant.care).length > 0 && (
+        <fieldset className="choices care-fields">
+          <legend>How to care, per task</legend>
+          {careKinds(plant.care, taskKinds).map(({ kind, orphan }) => (
+            <label key={kind}>
+              <span>
+                {kindIcon(kind)} {kindLabel(kind)}
+                {orphan && <span className="muted"> · no task uses this kind</span>}
+              </span>
+              <textarea
+                value={care[kind] ?? ""}
+                onChange={(e) => setCare({ ...care, [kind]: e.target.value })}
+                rows={3}
+                maxLength={1000}
+                placeholder={kind === "water" ? "Gauge to opt, refill after min shows 2-3 days" : undefined}
+              />
+            </label>
+          ))}
+          <small className="muted">Shown on this task's card on the agenda. Leave a field empty to drop it.</small>
+        </fieldset>
+      )}
       {plant && (
         <label>
           Looks like (for the icon)
@@ -166,7 +189,7 @@ export function PlantEditPage({ id }: { id: string }) {
       <main className="page">
         {error && <p className="err">{error}</p>}
         {!data && !error && <p className="muted">Loading</p>}
-        {data && <Form key={data.plant.id} plant={data.plant} defaultRoomId={null} />}
+        {data && <Form key={data.plant.id} plant={data.plant} taskKinds={data.tasks.map((t) => t.task.kind)} defaultRoomId={null} />}
       </main>
     </>
   );

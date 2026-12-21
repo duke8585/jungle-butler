@@ -6,6 +6,7 @@ import type { ArchivedResponse, EventCreate, HomeResponse, PlantResponse, Settin
 import { type DueTask, dueWithin, nextDue } from "../shared/care";
 import { localDateOf } from "../shared/date";
 import type {
+  Care,
   CareEvent,
   EventId,
   Instant,
@@ -336,7 +337,7 @@ export async function createPlant(
   env: IconEnv,
   waitUntil: (p: Promise<unknown>) => void,
   now: () => Date,
-  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: PlantTag[]; appearance?: string | null },
+  input: { roomId: RoomId; name: string; species?: string | null; notes?: string | null; tags?: PlantTag[]; care?: Care; appearance?: string | null },
 ): Promise<Plant> {
   if (!(await repo.getRoom(env.DB, input.roomId))) throw new ServiceError(400, "unknown_room");
   const plant = await repo.createPlant(env.DB, stamp(now), input);
@@ -354,6 +355,7 @@ export async function patchPlant(
     species?: string | null;
     notes?: string | null;
     tags?: PlantTag[];
+    care?: Care;
     appearance?: string | null;
     archived?: boolean;
   },

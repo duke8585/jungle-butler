@@ -406,6 +406,9 @@ describe("MCP tools", () => {
     expect(retagged.data.plant.tags).toEqual(["succulent"]);
     expect((await callTool(token, "upsert_plant", { id: plant.data.plant.id, tags: ["tropical", "succulent"] })).isError).toBe(true);
     expect((await callTool(token, "upsert_plant", { id: plant.data.plant.id, tags: ["fern"] })).isError).toBe(true);
+
+    const cared = await callTool(token, "upsert_plant", { id: plant.data.plant.id, care: { Water: "gauge to opt", fertilize: "" } });
+    expect(cared.data.plant.care).toEqual({ water: "gauge to opt" });
   });
 
   it("returns clean MCP tool errors for invalid inputs and missing resources", async () => {
