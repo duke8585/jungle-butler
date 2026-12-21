@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Room, RoomId } from "../../shared/model";
 import { ago, dueLabel } from "../../src/lib/format";
 import { scaledSize } from "../../src/lib/image";
-import { afterLabel, kindIcon, triggerText } from "../../src/lib/kinds";
+import { afterLabel, careKinds, kindIcon, triggerText } from "../../src/lib/kinds";
 import { moveRoom } from "../../src/lib/rooms";
 
 const d = (s: string) => s as never;
@@ -85,5 +85,15 @@ describe("scaledSize", () => {
     expect(scaledSize(4000, 3000)).toEqual({ width: 1600, height: 1200 });
     expect(scaledSize(3000, 4000)).toEqual({ width: 1200, height: 1600 });
     expect(scaledSize(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+});
+
+describe("careKinds", () => {
+  it("lists task kinds once each in task order, then remarks no task uses", () => {
+    expect(careKinds({ mist: "weekly", water: "gauge to opt" }, ["Water", "fertilize", "water"])).toEqual([
+      { kind: "water", orphan: false },
+      { kind: "fertilize", orphan: false },
+      { kind: "mist", orphan: true },
+    ]);
   });
 });

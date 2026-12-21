@@ -647,6 +647,25 @@ describe("household seasons", () => {
   });
 });
 
+describe("plant care remarks", () => {
+  it("start empty, key by task kind in any case, drop blank remarks and replace as a whole", async () => {
+    const { room, plant } = await household();
+    expect(plant.care).toEqual({});
+    const cared = await create("/plants", { roomId: room.id, name: "Aglaonema", care: { " Water ": "refill after min shows 2-3 days", mist: "  " } });
+    expect(cared.care).toEqual({ water: "refill after min shows 2-3 days" });
+
+    const patched = await api("PATCH", `/plants/${cared.id}`, { care: { fertilize: "~2 ml/L" } });
+    expect(patched.json.plant.care).toEqual({ fertilize: "~2 ml/L" });
+    expect((await api("GET", `/plants/${cared.id}`)).json.plant.care).toEqual({ fertilize: "~2 ml/L" });
+    expect((await api("PATCH", `/plants/${cared.id}`, { care: {} })).json.plant.care).toEqual({});
+  });
+
+  it("rejects a remark that is not text", async () => {
+    const { plant } = await household();
+    expect((await api("PATCH", `/plants/${plant.id}`, { care: { water: 3 } })).status).toBe(400);
+  });
+});
+
 describe("plant tags", () => {
   it("start empty and are stored once each, in a fixed order", async () => {
     const { room, plant } = await household();

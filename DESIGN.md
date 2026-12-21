@@ -35,7 +35,7 @@ The timeline is the source of truth. Due dates are never stored; they are comput
 
 ```
 rooms    (id, name, position, created_at)
-plants   (id, room_id, name, species, notes, tags, created_at, archived_at)
+plants   (id, room_id, name, species, notes, tags, care, created_at, archived_at)
 tasks    (id, plant_id, kind, trigger, every_days, every_nth, of_task_id,
           active_until, season_factor_override, created_at, archived_at)
 events   (id, plant_id, task_id?, kind, snooze_until?, note?, by_user, at)
@@ -109,6 +109,10 @@ Fertilizing is modelled as `every_nth` of the plant's water task. It is never mu
 ### Plant tags
 
 `plants.tags` is a JSON list from a fixed set: one care type (`tropical`, `succulent`, `water-grown`) and placement tags (`near-radiator`). The Worker rejects a second care type or an unknown tag, and stores the list deduplicated in a fixed order. Tags are informational in v1. They exist so that a later version can give a care type a default season factor, or stretch less for a plant near a radiator, without a migration.
+
+### Plant care remarks
+
+`plants.care` is a JSON object from task kind to free text: `{"water": "gauge to opt, refill after min shows 2-3 days"}`. Keys are lowercased and trimmed, the same way task kinds are compared; blank remarks are dropped, and a write replaces the whole object. Remarks live on the plant, not the task, because they describe the plant and should survive a task being edited or replaced. The plant form offers one field per kind the plant's tasks use, plus any kind that still has a remark but no task. A Home card shows the remark for its task's kind.
 
 ## Notifications
 

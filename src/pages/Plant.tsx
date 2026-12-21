@@ -12,7 +12,7 @@ import { useArmed } from "../lib/armed";
 import { ago, dueLabel, shortDate } from "../lib/format";
 import { useHome } from "../lib/home";
 import type { PreparedPhoto } from "../lib/image";
-import { afterLabel, kindIcon, kindLabel, triggerText } from "../lib/kinds";
+import { afterLabel, careKinds, careTone, kindIcon, kindLabel, triggerText } from "../lib/kinds";
 import { photoSrc, savePhotoNote } from "../lib/photos";
 import { refreshAll, useResource } from "../lib/resource";
 import { Link, plantHref } from "../lib/router";
@@ -159,6 +159,35 @@ function NoteForm({ plant, onDone, autoFocus = true }: { plant: PlantModel; onDo
   );
 }
 
+/** One chip per kind with a remark; tapping a chip shows that remark. */
+function CareChips({ plant, taskKinds }: { plant: PlantModel; taskKinds: string[] }) {
+  const entries = careKinds(plant.care, taskKinds).filter(({ kind }) => plant.care[kind]);
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = entries.find((e) => e.kind === open) ?? entries[0];
+  if (!shown) return null;
+  return (
+    <section className="care-remarks" aria-label="How to care">
+      <div className="care-chips">
+        {entries.map(({ kind, orphan }) => (
+          <button
+            key={kind}
+            type="button"
+            className={`care-chip ${careTone(kind)}${orphan ? " orphan" : ""}`}
+            aria-pressed={kind === shown.kind}
+            onClick={() => setOpen(kind)}
+          >
+            {kindIcon(kind)} {kindLabel(kind)}
+          </button>
+        ))}
+      </div>
+      <p className="care-panel">
+        {plant.care[shown.kind]}
+        {shown.orphan && <span className="muted small"> (no task uses this kind)</span>}
+      </p>
+    </section>
+  );
+}
+
 function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) {
   const { plant, tasks, timeline, photos, today } = data;
   const home = useHome();
@@ -237,6 +266,8 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
           )}
         </div>
       </div>
+
+      <CareChips plant={plant} taskKinds={tasks.map((t) => t.task.kind)} />
 
       <div className="section-head">
         <h2>Tasks</h2>

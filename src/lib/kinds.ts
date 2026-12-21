@@ -1,4 +1,4 @@
-import type { Trigger } from "../../shared/model";
+import { type Care, kindKey, type Trigger } from "../../shared/model";
 
 /** Task kinds are free text. These are the ones the app knows how to dress; any other kind gets the default. */
 type KindInfo = {
@@ -22,20 +22,18 @@ const KNOWN = new Map<string, KindInfo>([
 
 export const KIND_SUGGESTIONS = [...KNOWN.keys()];
 
-const normalize = (kind: string): string => kind.trim().toLowerCase();
+export const kindIcon = (kind: string): string => KNOWN.get(kindKey(kind))?.icon ?? "•";
 
-export const kindIcon = (kind: string): string => KNOWN.get(normalize(kind))?.icon ?? "•";
+export const kindLabel = (kind: string): string => KNOWN.get(kindKey(kind))?.label ?? kind;
 
-export const kindLabel = (kind: string): string => KNOWN.get(normalize(kind))?.label ?? kind;
+export const kindNoun = (kind: string): string => KNOWN.get(kindKey(kind))?.noun ?? kind;
 
-export const kindNoun = (kind: string): string => KNOWN.get(normalize(kind))?.noun ?? kind;
-
-export const kindVerb = (kind: string): string => KNOWN.get(normalize(kind))?.verb ?? kind;
+export const kindVerb = (kind: string): string => KNOWN.get(kindKey(kind))?.verb ?? kind;
 
 /** The label of the button that marks a task done: "Watered", "Fertilized", otherwise "Done". */
-export const doneLabel = (kind: string): string => KNOWN.get(normalize(kind))?.done ?? "Done";
+export const doneLabel = (kind: string): string => KNOWN.get(kindKey(kind))?.done ?? "Done";
 
-export const isKnownKind = (kind: string): boolean => KNOWN.has(normalize(kind));
+export const isKnownKind = (kind: string): boolean => KNOWN.has(kindKey(kind));
 
 /** "feed in 2 waterings", "feed with next watering": a task that waits on `remaining` more of another kind. */
 export const waitingText = (kind: string, ofKind: string, remaining: number): string =>
@@ -60,4 +58,20 @@ export function triggerText(trigger: Trigger, ofKind: string): string {
   if (trigger.type === "every_days") return trigger.days === 1 ? "Every day" : `Every ${trigger.days} days`;
   const noun = kindNoun(ofKind);
   return trigger.n === 1 ? `Every ${noun}` : `Every ${ordinal(trigger.n)} ${noun}`;
+}
+
+/** Water and fertilize chips take the theme's accent and sand colours; every other kind is outlined. */
+export const careTone = (kind: string): "water" | "fertilize" | "other" => {
+  const key = kindKey(kind);
+  return key === "water" || key === "fertilize" ? key : "other";
+};
+
+/**
+ * The kinds a plant can have a care remark for: its task kinds in task order, then kinds that have a remark but no task
+ * (left behind when a task kind is renamed or archived), marked `orphan`.
+ */
+export function careKinds(care: Care, taskKinds: readonly string[]): { kind: string; orphan: boolean }[] {
+  const fromTasks = [...new Set(taskKinds.map(kindKey))];
+  const orphans = Object.keys(care).filter((k) => !fromTasks.includes(k));
+  return [...fromTasks.map((kind) => ({ kind, orphan: false })), ...orphans.map((kind) => ({ kind, orphan: true }))];
 }
