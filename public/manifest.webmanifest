@@ -1,6 +1,7 @@
 {
   "name": "jungle-butler",
   "short_name": "jungle-butler",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
