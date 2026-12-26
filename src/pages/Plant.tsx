@@ -29,6 +29,10 @@ function stateText(view: TaskView, tasks: TaskView[], today: LocalDate): string 
   return `${rule} · ${due.overdueDays > 0 ? dueLabel(due.on, today) : due.on === today ? "due today" : `due ${dueLabel(due.on, today)}`}`;
 }
 
+const TASK_REMOVE_NOTE = "History stays on the timeline.";
+
+const eventDeleteNote = (hasPhotos: boolean): string => (hasPhotos ? "Also deletes its photos; due dates are recalculated." : "Due dates are recalculated.");
+
 function TaskRow({
   view,
   tasks,
@@ -58,7 +62,14 @@ function TaskRow({
       </span>
       <div className="task-main">
         <strong>{kindLabel(task.kind)}</strong>
-        <span className="task-state">{stateText(view, tasks, today)}</span>
+        <span className={`task-state swap-stack${armed ? " armed-note" : ""}`}>
+          <span className="swap-slot idle-copy" aria-hidden={armed || undefined}>
+            {stateText(view, tasks, today)}
+          </span>
+          <span className="swap-slot armed-copy" aria-hidden={!armed || undefined}>
+            {TASK_REMOVE_NOTE}
+          </span>
+        </span>
       </div>
       <button
         type="button"
@@ -74,12 +85,17 @@ function TaskRow({
       <button
         type="button"
         className={armed ? "remove-x armed" : "remove-x"}
-        disabled={busy}
-        aria-label={armed ? `Tap again to remove ${kindLabel(task.kind)} task` : `Remove ${kindLabel(task.kind)} task`}
-        onClick={onRemoveTap}
+        aria-disabled={busy || undefined}
+        aria-label={armed ? `Tap again to remove ${kindLabel(task.kind)} task. ${TASK_REMOVE_NOTE}` : `Remove ${kindLabel(task.kind)} task`}
+        onClick={() => {
+          if (!busy) onRemoveTap();
+        }}
         {...armProps}
       >
-        {armed ? "Remove?" : "✕"}
+        <span className="confirm-sizer remove-x-sizer" aria-hidden="true">
+          Remove?
+        </span>
+        <span className="confirm-label">{armed ? "Remove?" : "✕"}</span>
       </button>
     </li>
   );
@@ -201,9 +217,23 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
   const [target, setTarget] = useState<TaskTarget | null>(null);
   const [noting, setNoting] = useState(openPhoto);
   const [lightbox, setLightbox] = useState<Photo | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
   const { armed, tap, armedProps } = useArmed<string>();
   const now = new Date();
+
+  const startRemoving = (key: string) =>
+    setRemoving((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  const stopRemoving = (key: string) =>
+    setRemoving((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
 
   useEffect(() => {
     if (openPhoto) setNoting(true);
@@ -231,28 +261,39 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
   };
   const removeEvent = async (id: string) => {
     const key = `event:${id}`;
-    setRemoving(key);
+    startRemoving(key);
     try {
       await api(`/events/${encodeURIComponent(id)}`, { method: "DELETE" });
       await refreshAll();
     } catch (e) {
       showToast(errorText(e), { tone: "error" });
     } finally {
-      setRemoving((cur) => (cur === key ? null : cur));
+      stopRemoving(key);
     }
   };
   const removeTask = async (id: string) => {
     const key = `task:${id}`;
-    setRemoving(key);
+    startRemoving(key);
     try {
       await api(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", json: { archived: true } });
       await refreshAll();
     } catch (e) {
       showToast(errorText(e), { tone: "error" });
     } finally {
-      setRemoving((cur) => (cur === key ? null : cur));
+      stopRemoving(key);
     }
   };
+
+  let armedAnnouncement = "";
+  if (armed?.startsWith("task:")) {
+    const taskId = armed.slice("task:".length);
+    const armedTask = tasks.find((v) => v.task.id === taskId);
+    if (armedTask) armedAnnouncement = `Remove ${kindLabel(armedTask.task.kind)} task? ${TASK_REMOVE_NOTE}`;
+  } else if (armed?.startsWith("event:")) {
+    const eventId = armed.slice("event:".length);
+    const hasPhotos = photos.some((p) => p.eventId === eventId);
+    armedAnnouncement = `Delete this timeline entry? ${eventDeleteNote(hasPhotos)}`;
+  }
 
   return (
     <>
@@ -304,7 +345,7 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
                 today={today}
                 plant={plant}
                 armed={armed === key}
-                busy={removing === key}
+                busy={removing.has(key)}
                 armProps={armedProps(key)}
                 onMore={() => setTarget({ plantId: plant.id, taskId: view.task.id, plantName: plant.name, kind: view.task.kind })}
                 onRemoveTap={() => tap(key) && void removeTask(view.task.id)}
@@ -330,7 +371,9 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
           {timeline.map((e) => {
             const key = `event:${e.id}`;
             const isArmed = armed === key;
+            const isRemoving = removing.has(key);
             const entryPhotos = photos.filter((p) => p.eventId === e.id);
+            const deleteNote = eventDeleteNote(entryPhotos.length > 0);
             return (
               <li key={e.id} className="timeline-item">
                 <div className="timeline-main">
@@ -345,25 +388,38 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
                       ))}
                     </div>
                   )}
-                  <span className="muted small">
-                    {e.by} · {ago(e.at, now)}
+                  <span className={`muted small swap-stack${isArmed ? " armed-note" : ""}`}>
+                    <span className="swap-slot idle-copy" aria-hidden={isArmed || undefined}>
+                      {e.by} · {ago(e.at, now)}
+                    </span>
+                    <span className="swap-slot armed-copy" aria-hidden={!isArmed || undefined}>
+                      {deleteNote}
+                    </span>
                   </span>
                 </div>
                 <button
                   type="button"
                   className={isArmed ? "remove-x armed" : "remove-x"}
-                  disabled={removing === key}
-                  aria-label={isArmed ? "Tap again to permanently delete this entry" : "Delete this timeline entry"}
-                  onClick={() => tap(key) && void removeEvent(e.id)}
+                  aria-disabled={isRemoving || undefined}
+                  aria-label={isArmed ? `Tap again to permanently delete this entry. ${deleteNote}` : "Delete this timeline entry"}
+                  onClick={() => {
+                    if (!isRemoving && tap(key)) void removeEvent(e.id);
+                  }}
                   {...armedProps(key)}
                 >
-                  {isArmed ? "Delete?" : "✕"}
+                  <span className="confirm-sizer remove-x-sizer" aria-hidden="true">
+                    Delete?
+                  </span>
+                  <span className="confirm-label">{isArmed ? "Delete?" : "✕"}</span>
                 </button>
               </li>
             );
           })}
         </ul>
       )}
+      <p className="sr-only" role="status">
+        {armedAnnouncement}
+      </p>
       {target && (
         <TaskSheet
           target={target}

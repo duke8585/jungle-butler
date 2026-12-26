@@ -30,12 +30,55 @@ export type ArmedButtonProps = {
   onBlur: () => void;
 };
 
+export type ArmedTarget = {
+  closest?: (selector: string) => { getAttribute: (name: string) => string | null } | null;
+};
+
+/** True when `target` is inside the currently armed element for `scopeId`. */
+export function isInsideArmedScope(target: unknown, scopeId: string): boolean {
+  if (!target || typeof target !== "object" || typeof (target as ArmedTarget).closest !== "function") return false;
+  return (target as ArmedTarget).closest?.("[data-armed]")?.getAttribute("data-armed") === scopeId;
+}
+
+export type DisarmHost = {
+  doc: Pick<Document, "addEventListener" | "removeEventListener">;
+  win: Pick<Window, "addEventListener" | "removeEventListener">;
+};
+
+/**
+ * Attaches auto-disarm timeout and Escape / outside-pointerdown / outside-focusin / window-blur listeners.
+ * Returns a cleanup function that cancels the timer and removes every listener.
+ */
+export function bindArmedDisarm(scopeId: string, ms: number, onDisarm: () => void, host: DisarmHost = { doc: document, win: window }): () => void {
+  const timer = setTimeout(onDisarm, ms);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") onDisarm();
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (!isInsideArmedScope(e.target, scopeId)) onDisarm();
+  };
+  const onFocusIn = (e: FocusEvent) => {
+    if (!isInsideArmedScope(e.target, scopeId)) onDisarm();
+  };
+  host.doc.addEventListener("keydown", onKeyDown);
+  host.doc.addEventListener("pointerdown", onPointerDown, true);
+  host.doc.addEventListener("focusin", onFocusIn);
+  host.win.addEventListener("blur", onDisarm);
+  return () => {
+    clearTimeout(timer);
+    host.doc.removeEventListener("keydown", onKeyDown);
+    host.doc.removeEventListener("pointerdown", onPointerDown, true);
+    host.doc.removeEventListener("focusin", onFocusIn);
+    host.win.removeEventListener("blur", onDisarm);
+  };
+}
+
 /**
  * Two-tap confirmation: `tap(key)` arms `key` on the first tap and returns true on a deliberate second tap
- * (>= 300 ms later). Disarms automatically after `ms` (default 5000 ms), on Escape, outside pointerdown,
- * focus leaving, window blur, or when another key is tapped.
+ * (>= 300 ms later). Disarms automatically after `ms` (default `ARMED_TIMEOUT_MS`), on Escape, outside
+ * pointerdown, focus leaving, window blur, or when another key is tapped.
  */
-export function useArmed<K>(ms = 5000): {
+export function useArmed<K>(ms = ARMED_TIMEOUT_MS): {
   armed: K | null;
   tap: (key: K) => boolean;
   disarm: () => void;
@@ -52,29 +95,7 @@ export function useArmed<K>(ms = 5000): {
 
   useEffect(() => {
     if (armed === null) return;
-    const timer = setTimeout(disarm, ms);
-    const isInsideArmed = (target: EventTarget | null): boolean =>
-      target instanceof Element && target.closest("[data-armed]")?.getAttribute("data-armed") === scopeId;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") disarm();
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      if (!isInsideArmed(e.target)) disarm();
-    };
-    const onFocusIn = (e: FocusEvent) => {
-      if (!isInsideArmed(e.target)) disarm();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("focusin", onFocusIn);
-    window.addEventListener("blur", disarm);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("focusin", onFocusIn);
-      window.removeEventListener("blur", disarm);
-    };
+    return bindArmedDisarm(scopeId, ms, disarm);
   }, [armed, ms, disarm, scopeId]);
 
   const tap = useCallback((key: K): boolean => {

@@ -290,6 +290,12 @@ a {
   white-space: nowrap;
 }
 
+@media (max-width: 35rem) {
+  .top-date {
+    display: none;
+  }
+}
+
 @media (max-width: 30rem) {
   .top-bar {
     gap: 0;
@@ -298,9 +304,6 @@ a {
   }
   .brand {
     font-size: 0.95rem;
-  }
-  .top-date {
-    display: none;
   }
   .who {
     gap: 0.35rem;
@@ -436,7 +439,8 @@ button,
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
@@ -472,8 +476,7 @@ button.icon {
 }
 
 button.tick,
-button.more,
-button.remove-x {
+button.more {
   flex: none;
   min-width: 2.75rem;
   padding: 0;
@@ -492,17 +495,28 @@ button.more {
 }
 
 button.remove-x {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
   color: var(--err);
   font-size: 1.05rem;
   font-weight: 700;
   white-space: nowrap;
 }
 
+button.remove-x .remove-x-sizer {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 button.remove-x.armed {
-  min-height: 2.75rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--err);
-  border-radius: 999px;
+  border-color: var(--err);
   background: color-mix(in srgb, var(--err) 10%, transparent);
   font-size: 0.85rem;
   font-weight: 600;
@@ -684,11 +698,39 @@ input[type="checkbox"] {
   overflow: hidden;
 }
 
-.confirm-note {
+.confirm-note-wrap {
   flex-basis: 100%;
+  display: grid;
+}
+
+.confirm-note-sizer,
+.confirm-note {
+  grid-area: 1 / 1;
   margin: 0;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+.confirm-note-sizer {
+  visibility: hidden;
+}
+
+.swap-stack {
+  display: grid;
+}
+
+.swap-slot {
+  grid-area: 1 / 1;
+}
+
+.swap-stack:not(.armed-note) > .armed-copy,
+.swap-stack.armed-note > .idle-copy {
+  visibility: hidden;
+}
+
+.swap-stack > .armed-copy {
+  color: var(--err);
+  font-weight: 500;
 }
 
 /* Bottom sheet and toast */
@@ -938,7 +980,7 @@ button.link {
   color: var(--faint);
 }
 
-@media (min-width: 30.01rem) {
+@media (min-width: 35.01rem) {
   .home-date {
     display: none;
   }

@@ -4,6 +4,8 @@ Follow the shared house style (`~/devel/house-style/STYLE-GUIDE.md`, Tier 2 pers
 
 Account-specific notes (deploy permission, URLs, plan) go in the gitignored `CLAUDE.local.md`. `DESIGN.md` holds the agreed v1 design and the build order.
 
+- Users are config, not code: never put real names, emails, GitHub ids, domains or Cloudflare resource ids in tracked files. The repo is public.
+
 ## Pre-commit & formatting
 
 - The Biome pre-commit hook (`.githooks/pre-commit`) rejects unformatted staged files: run `npm run fix` and stage again.

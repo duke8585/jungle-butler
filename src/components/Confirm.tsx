@@ -34,7 +34,7 @@ export function Confirm({
       <button
         type="button"
         className={isArmed ? "confirm-btn danger armed" : "confirm-btn ghost danger"}
-        disabled={busy}
+        aria-disabled={busy || undefined}
         aria-describedby={isArmed ? noteId : undefined}
         onClick={() => void onClick()}
         {...armedProps("confirm")}
@@ -50,11 +50,14 @@ export function Confirm({
         </span>
         <span className="confirm-label">{busy ? busyLabel : isArmed ? confirmLabel : label}</span>
       </button>
-      {isArmed && (
-        <p id={noteId} className="confirm-note" role="status">
+      <div className="confirm-note-wrap">
+        <span className="confirm-note-sizer" aria-hidden="true">
           {prompt}
+        </span>
+        <p id={noteId} className="confirm-note" role="status">
+          {isArmed ? prompt : ""}
         </p>
-      )}
+      </div>
     </>
   );
 }
