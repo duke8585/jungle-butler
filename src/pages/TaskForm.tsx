@@ -177,7 +177,7 @@ function Form({ data, task }: { data: PlantResponse; task?: Task }) {
         <button type="submit" className="primary" disabled={busy}>
           {task ? "Save task" : "Add task"}
         </button>
-        {task && <Confirm label="Remove task" prompt="Remove this task? Its history stays on the timeline." confirmLabel="Remove" onConfirm={remove} />}
+        {task && <Confirm label="Remove task" prompt="Remove this task? Its history stays on the timeline." confirmLabel="Remove?" onConfirm={remove} />}
       </div>
     </form>
   );
