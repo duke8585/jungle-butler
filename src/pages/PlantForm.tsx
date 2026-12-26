@@ -163,7 +163,7 @@ function Form({ plant, taskKinds = [], defaultRoomId }: { plant?: Plant; taskKin
           {plant ? "Save plant" : "Add plant"}
         </button>
         {plant && (
-          <Confirm label="Archive plant" prompt="Archive this plant? It leaves the agenda; its history is kept." confirmLabel="Archive" onConfirm={archive} />
+          <Confirm label="Archive plant" prompt="Archive this plant? It leaves the agenda; its history is kept." confirmLabel="Archive?" onConfirm={archive} />
         )}
       </div>
     </form>

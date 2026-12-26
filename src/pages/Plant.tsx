@@ -8,7 +8,7 @@ import { PlantAvatar } from "../components/PlantAvatar";
 import { TaskSheet, type TaskTarget } from "../components/TaskSheet";
 import { logEvent } from "../lib/actions";
 import { api, errorText } from "../lib/api";
-import { useArmed } from "../lib/armed";
+import { type ArmedButtonProps, useArmed } from "../lib/armed";
 import { ago, dueLabel, shortDate } from "../lib/format";
 import { useHome } from "../lib/home";
 import type { PreparedPhoto } from "../lib/image";
@@ -35,6 +35,8 @@ function TaskRow({
   today,
   plant,
   armed,
+  busy,
+  armProps,
   onMore,
   onRemoveTap,
 }: {
@@ -43,6 +45,8 @@ function TaskRow({
   today: LocalDate;
   plant: PlantModel;
   armed: boolean;
+  busy: boolean;
+  armProps: ArmedButtonProps;
   onMore: () => void;
   onRemoveTap: () => void;
 }) {
@@ -70,8 +74,10 @@ function TaskRow({
       <button
         type="button"
         className={armed ? "remove-x armed" : "remove-x"}
+        disabled={busy}
         aria-label={armed ? `Tap again to remove ${kindLabel(task.kind)} task` : `Remove ${kindLabel(task.kind)} task`}
         onClick={onRemoveTap}
+        {...armProps}
       >
         {armed ? "Remove?" : "✕"}
       </button>
@@ -195,7 +201,8 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
   const [target, setTarget] = useState<TaskTarget | null>(null);
   const [noting, setNoting] = useState(openPhoto);
   const [lightbox, setLightbox] = useState<Photo | null>(null);
-  const { armed, tap } = useArmed<string>();
+  const [removing, setRemoving] = useState<string | null>(null);
+  const { armed, tap, armedProps } = useArmed<string>();
   const now = new Date();
 
   useEffect(() => {
@@ -223,19 +230,27 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
     }
   };
   const removeEvent = async (id: string) => {
+    const key = `event:${id}`;
+    setRemoving(key);
     try {
       await api(`/events/${encodeURIComponent(id)}`, { method: "DELETE" });
       await refreshAll();
     } catch (e) {
       showToast(errorText(e), { tone: "error" });
+    } finally {
+      setRemoving((cur) => (cur === key ? null : cur));
     }
   };
   const removeTask = async (id: string) => {
+    const key = `task:${id}`;
+    setRemoving(key);
     try {
       await api(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", json: { archived: true } });
       await refreshAll();
     } catch (e) {
       showToast(errorText(e), { tone: "error" });
+    } finally {
+      setRemoving((cur) => (cur === key ? null : cur));
     }
   };
 
@@ -289,6 +304,8 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
                 today={today}
                 plant={plant}
                 armed={armed === key}
+                busy={removing === key}
+                armProps={armedProps(key)}
                 onMore={() => setTarget({ plantId: plant.id, taskId: view.task.id, plantName: plant.name, kind: view.task.kind })}
                 onRemoveTap={() => tap(key) && void removeTask(view.task.id)}
               />
@@ -335,8 +352,10 @@ function Body({ data, openPhoto }: { data: PlantResponse; openPhoto: boolean }) 
                 <button
                   type="button"
                   className={isArmed ? "remove-x armed" : "remove-x"}
+                  disabled={removing === key}
                   aria-label={isArmed ? "Tap again to permanently delete this entry" : "Delete this timeline entry"}
                   onClick={() => tap(key) && void removeEvent(e.id)}
+                  {...armedProps(key)}
                 >
                   {isArmed ? "Delete?" : "✕"}
                 </button>
